@@ -69,7 +69,8 @@ interface automatically. The language can be changed at any time from the **Lang
 menu in the main and diplexer windows (English, 简体中文, or Follow system); the choice is
 saved for the next start. The complete user guide is translated as well
 ([English](docs/index.html) / [简体中文](docs/index.zh-CN.html)) and **Help -> User guide**
-opens the edition matching the interface language.
+opens the edition matching the interface language. The guides are also published online at
+[akkako.github.io/vektorfil](https://akkako.github.io/vektorfil/) ([简体中文](https://akkako.github.io/vektorfil/index.zh-CN.html)).
 
 For scripts and shortcuts the language can also be forced for one run:
 
@@ -239,7 +240,8 @@ tools/                   release tooling: build_windows.py (Windows installer an
                          (pinned versions), collect_licenses.py, make_icon.py,
                          update_translations.py (refresh and compile the Qt catalogues)
 .github/workflows/       build.yml: Windows/Linux tests, builds and tag publishing;
-                         macos.yml: macOS tests/build and attachment to the release
+                         macos.yml: macOS tests/build and attachment to the release;
+                         pages.yml: GitHub Pages deployment of docs/
 installer/               Inno Setup script for the Windows installer
 assets/                  program icon
 _ref/                    reference material: S/FILSYN downloads, extracted manual text,
