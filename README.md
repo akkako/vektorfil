@@ -46,9 +46,9 @@ VektorFIL/VektorFIL
 If Qt reports a missing "xcb" plugin, install `libxcb-cursor0` (Ubuntu/Debian) or
 `xcb-util-cursor` (Fedora).
 
-The macOS and Linux builds are made and self-tested by GitHub Actions
-(`.github/workflows/build.yml`, `tools/build_unix.py`); every push also runs the tests on
-all three systems.
+The Windows, macOS and Linux release builds are made and self-tested by GitHub Actions
+(`.github/workflows/build.yml`); every push runs the tests on all three systems, and a
+version tag publishes the release with all platform packages.
 
 ## Running from source
 
@@ -92,34 +92,41 @@ compiled as part of the same command. Qt Linguist or any text editor can be used
 
 ## Making a release
 
-1. **Version**: set `__version__` in `vektorfil/__init__.py` (e.g. `1.2.0`), run the tests,
-   commit and push.  Every push runs the tests on Windows, macOS and Linux on GitHub
-   (Actions tab), and builds the macOS and Linux versions as a check.
-2. **Windows build** on a Windows PC:
+Releases are built and published by GitHub Actions when a version tag is pushed. A branch
+push only runs the tests and keeps the build outputs as workflow artifacts.
+
+1. **Version**: set `__version__` in `vektorfil/__init__.py` (for example `1.2.0`), run the
+   tests, commit on `main` and push. The tag must be `v` followed by that version.
+2. **Release notes** (optional): add `docs/release-notes/v1.2.0.md`. If there is no notes
+   file for the tag, GitHub's generated release notes are used.
+3. **Tag**: create and push an annotated tag:
 
    ```bash
-   .venv/Scripts/python -m pip install -r tools/requirements-build.txt
-   .venv/Scripts/python tools/build_windows.py
+   git tag -a v1.2.0 -m "VektorFIL 1.2.0"
+   git push origin v1.2.0
    ```
 
-   This packages VektorFIL with PyInstaller (a few minutes), runs the self-test on the result,
-   and writes the program folder, a portable zip and an Inno Setup installer to
-   `%USERPROFILE%/VektorFIL-build` (kept outside synced folders on purpose; set
-   `VEKTORFIL_BUILD` to change it).  The installer needs Inno Setup 6 (`ISCC.exe`), either
-   installed normally or placed in `_ref/tools/innosetup`.  `tools/collect_licenses.py`
-   refreshes `THIRD_PARTY_LICENSES.txt` and runs as part of the build.  A native-code build
-   with Nuitka is available with `--nuitka`.
-3. **Tag**: `git tag v1.2.0` and `git push origin v1.2.0`.
-4. **Release** on GitHub (Releases -> Draft a new release): choose the tag, write the notes,
-   attach the Windows `-setup.exe` and `-windows.zip`, and publish.
-5. **macOS and Linux** files are then built, self-tested and attached to the release by
-   GitHub Actions within about 15 minutes (`.github/workflows/build.yml`, which runs
-   `tools/build_unix.py`).  For a release published before the workflow ran, use
-   Actions -> Build -> Run workflow with the release tag.
+4. **What runs**: `.github/workflows/build.yml` runs the tests on Windows, macOS and Linux.
+   It then builds, self-tests and uploads:
+   - Windows: `VektorFIL-1.2.0-setup.exe` (Inno Setup, current-user install) and
+     `VektorFIL-1.2.0-windows.zip` (portable);
+   - macOS (Apple silicon): `VektorFIL-1.2.0-macos-arm64.zip`;
+   - Linux (x86-64): `VektorFIL-1.2.0-linux-x86_64.tar.gz`.
 
-`tools/requirements-build.txt` pins the library versions used for the releases, so all three
-systems are built from the same versions.  The macOS app is signed ad hoc only (no paid Apple
-developer account), hence the one-time "Open Anyway" for users.
+   The final job checks that the tag matches `__version__`, creates (or updates) the GitHub
+   release, attaches all platform packages and uses the versioned notes file when present.
+   The Windows runner installs Inno Setup automatically if it is not already there. Branch
+   pushes and manual runs keep the same packages as workflow artifacts without publishing a
+   release.
+
+The build scripts can still be run locally: `tools/build_windows.py` on Windows (PyInstaller
+and Inno Setup 6; set `VEKTORFIL_BUILD` to change the output folder, which defaults to
+`%USERPROFILE%/VektorFIL-build`) and `tools/build_unix.py` on macOS or Linux.
+`tools/requirements-build.txt` pins the library versions for CI and local builds.
+`tools/collect_licenses.py` refreshes `THIRD_PARTY_LICENSES.txt` and runs as part of the
+Windows build; a native-code Windows build with Nuitka is available with `--nuitka`. The
+macOS app is signed ad hoc only (no paid Apple developer account), hence the one-time
+"Open Anyway" for users.
 
 ## What it does
 
