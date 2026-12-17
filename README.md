@@ -226,7 +226,8 @@ tools/                   release tooling: build_windows.py (Windows installer an
                          build_unix.py (macOS app / Linux archive), requirements-build.txt
                          (pinned versions), collect_licenses.py, make_icon.py,
                          update_translations.py (refresh and compile the Qt catalogues)
-.github/workflows/       build.yml: tests on three systems, macOS and Linux release builds
+.github/workflows/       build.yml: tests, release builds on all three platforms and
+                         tag-driven GitHub release publishing
 installer/               Inno Setup script for the Windows installer
 assets/                  program icon
 _ref/                    reference material: S/FILSYN downloads, extracted manual text,
