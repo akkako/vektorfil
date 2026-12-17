@@ -10,12 +10,12 @@ import re
 import sys
 import traceback
 import weakref
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import QObject, QRunnable, QSize, Qt, QThreadPool, QTimer, QUrl, Signal
+from PySide6.QtCore import QCoreApplication, QObject, QRunnable, QSize, Qt, QThreadPool, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QFont, QFontDatabase, QGuiApplication, QIcon
 from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog,
                                QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame,
@@ -24,15 +24,18 @@ from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QButtonGroup, QCh
                                QSplitter, QTabWidget, QVBoxLayout,
                                QWidget)
 
-from vektorfil import __version__, app_paths
-from vektorfil.analysis import timedomain
-from vektorfil.filters import (SERIES_NAMES, SHUNT_FIRST, TYPES, FilterSpec, auto_freqs, canonical_subtype,
-                              design, estimate_orders, project, resonator_unit, subtypes)
-from vektorfil.filters.design import SINGLE, format_mask, parse_mask
+from vektorfil import __version__, app_paths, i18n
+from vektorfil.analysis import identify as approx_identify, reverse as reverse_analysis, timedomain
+from vektorfil.filters import (SERIES_NAMES, TOLERANCES, SHUNT_FIRST, TYPES, FilterSpec, approximation_label,
+                              auto_freqs, canonical_subtype, design, estimate_orders, legacy_std_series, project,
+                              resonator_unit, response_label, series_label, std_selection, subtypes,
+                              subtype_label)
+from vektorfil.filters.design import SINGLE, format_mask, parse_mask, std_label, title_for
 from vektorfil.gui.montecarlo_tab import MonteCarloTab
 from vektorfil.gui.plotstyle import C_EXTRA, C_IDEAL, C_S11, C_S21, faded, new_plot
 from vektorfil.gui.schematic import SchematicView, eng
 from vektorfil.gui.smith import SmithChart
+from vektorfil.gui.widgets import DataComboBox
 
 APPROXIMATIONS = ("Butterworth", "Chebyshev", "Bessel", "Elliptic")
 SINGLE_OK = ("Butterworth", "Chebyshev", "Elliptic")      # approximations with a singly terminated form
@@ -59,7 +62,7 @@ def parse_value(text: str, unit_mult: float = 1.0):
         return None
     m = re.fullmatch(r"([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s*([TGMkKmuµnpf]?)\s*(?:Hz|hz|Ω|ohm|dB)?", t)
     if not m:
-        raise ValueError(f"cannot read '{text}'")
+        raise ValueError(QCoreApplication.translate("FilterWindow", "cannot read '{text}'").format(text=text))
     v = float(m.group(1))
     return v * SUFFIX[m.group(2)] if m.group(2) else v * unit_mult
 
@@ -151,6 +154,71 @@ class EngSpinBox(QAbstractSpinBox):
         return QSize(hint.width() + self.fontMetrics().horizontalAdvance("123.45"), hint.height())
 
 
+# --------------------------------------------------------------------------- component editor
+
+class BranchEditDialog(QDialog):
+    """Edit the L/C/TEM values of one schematic branch.
+
+    Only the values change; the branch type, its position and the topology are kept.
+    No E-series matching is applied here: the values are used exactly as entered.
+    """
+    def __init__(self, parent, branch, names):
+        super().__init__(parent)
+        self.setWindowTitle(self.tr("Edit components"))
+        self.setMinimumWidth(280)
+        self.branch = branch
+        self.values = {}
+        ln, cn = names
+        form = form_layout(self)
+        self.fields = {}
+        if branch.kind == "TEM":
+            if branch.z0 is not None:
+                box = EngSpinBox(f"{branch.z0:.6g}", 1.0, ratio=1.01, parent=self)
+                form.addRow(f"{ln or 'TL'} Z0 (Ω)", box)
+                self.fields["z0"] = box
+            if branch.theta is not None:
+                box = EngSpinBox(f"{branch.theta:.6g}", 1.0, ratio=1.01, parent=self)
+                form.addRow(f"{ln or 'TL'} θ (°)", box)
+                self.fields["theta"] = box
+            if branch.C is not None:
+                box = EngSpinBox(f"{branch.C / 1e-12:.6g}", 1e-12, ratio=1.01, parent=self)
+                form.addRow(f"{cn or 'C'} (pF)", box)
+                self.fields["C"] = box
+        else:
+            if branch.L is not None:
+                box = EngSpinBox(f"{branch.L / 1e-9:.6g}", 1e-9, ratio=1.01, parent=self)
+                form.addRow(f"{ln or 'L'} (nH)", box)
+                self.fields["L"] = box
+            if branch.C is not None:
+                box = EngSpinBox(f"{branch.C / 1e-12:.6g}", 1e-12, ratio=1.01, parent=self)
+                form.addRow(f"{cn or 'C'} (pF)", box)
+                self.fields["C"] = box
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self._accept_values)
+        buttons.rejected.connect(self.reject)
+        form.addRow(buttons)
+
+    def _accept_values(self):
+        values = {}
+        for attr, box in self.fields.items():
+            try:
+                value = box.value()
+            except ValueError as e:
+                QMessageBox.warning(self, self.windowTitle(), str(e))
+                return
+            if value is None or not math.isfinite(value) or value <= 0:
+                QMessageBox.warning(self, self.windowTitle(),
+                                    self.tr("Every value must be a positive number."))
+                return
+            if attr == "theta" and not (0 < value < 180):
+                QMessageBox.warning(self, self.windowTitle(),
+                                    self.tr("The line length must be between 0 and 180 degrees."))
+                return
+            values[attr] = float(value)
+        self.values = values
+        self.accept()
+
+
 # --------------------------------------------------------------------------- plot cursor
 
 class PlotCursor:
@@ -231,22 +299,25 @@ class PlotRangeDialog(QDialog):
     """View -> Plot range: automatic or fixed sweep (also used by Export S2P)."""
     def __init__(self, parent):
         super().__init__(parent)
-        self.setWindowTitle("Plot range")
-        lay = form_layout(self)
-        self.chk_auto = QCheckBox("Automatic (follows the design)")
+        self.setWindowTitle(self.tr("Plot range"))
+        self._form = form_layout(self)
+        self.chk_auto = QCheckBox(self.tr("Automatic (follows the design)"))
         self.chk_auto.setChecked(True)
         self.e_f1 = QLineEdit("0")
         self.e_f2 = QLineEdit("300")
         self.s_pts = QSpinBox()
         self.s_pts.setRange(51, 20001)
         self.s_pts.setValue(1001)
-        lay.addRow(self.chk_auto)
-        lay.addRow("Start (MHz)", self.e_f1)
-        lay.addRow("Stop (MHz)", self.e_f2)
-        lay.addRow("Points", self.s_pts)
+        self.l_start = QLabel(self.tr("Start (MHz)"))
+        self.l_stop = QLabel(self.tr("Stop (MHz)"))
+        self.l_points = QLabel(self.tr("Points"))
+        self._form.addRow(self.chk_auto)
+        self._form.addRow(self.l_start, self.e_f1)
+        self._form.addRow(self.l_stop, self.e_f2)
+        self._form.addRow(self.l_points, self.s_pts)
         bb = QDialogButtonBox(QDialogButtonBox.Close)
         bb.rejected.connect(self.hide)
-        lay.addRow(bb)
+        self._form.addRow(bb)
         for e in (self.e_f1, self.e_f2):
             # typing a range by hand switches the automatic range off
             e.textEdited.connect(lambda *_: self.chk_auto.setChecked(False))
@@ -258,13 +329,15 @@ class FilterWindow(QMainWindow):
     """Main window: the specification, step by step, on the left; plots over the
     schematic on the right.
 
-    Every edit restarts a short timer; when it fires, the spec is read and designed in a
-    worker thread (DesignJob).  Results carry a generation number so a stale result from
-    an older edit is ignored.
+    The specification is not synthesized automatically: Forward Design computes the
+    component values, manual schematic edits are kept as the truth, and Reverse
+    Verification measures the current circuit without any E-series matching.  A design
+    runs in a worker thread (DesignJob); results carry a generation number so a stale
+    result from an older request is ignored.
     """
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("VektorFIL — L-C filter synthesis")
+        i18n.ensure_installed()
         self.resize(1320, 820)
         # one design at a time: the high-precision math (mpmath) is not thread-safe, and
         # holding an arrow down would otherwise start overlapping jobs
@@ -272,11 +345,26 @@ class FilterWindow(QMainWindow):
         self.pool.setMaxThreadCount(1)
         self.gen = 0
         self.result = None
+        self._result_mode = None      # None | 'forward' | 'modified' | 'reverse'
+        self._reverse_report = None
+        self._designing = False
         self.path = None              # design file shown in the title bar
         self.remember_last = False    # main() sets this: save the design on close for the next start
+        # Programmatic schedule() (scripts/tests) uses this debounce.  Input changes and
+        # the Forward Design button do not start it automatically.
         self.timer = QTimer(self, singleShot=True, interval=120)
         self.timer.timeout.connect(self._launch)
+        self._coil_dlg = None
+        self._language_menu = None
+        self._menus = None
+        self._menu_actions = None
+        self._build_ui()
+        # A language change rebuilds the panels in place (the current design is kept).
+        i18n.signals.language_changed.connect(self._language_changed)
+        i18n.signals.preference_changed.connect(self._sync_language_menu)
 
+    def _build_ui(self):
+        """Build (or rebuild) the whole window in the current language."""
         left = self._build_left()
         right = self._build_right()
         split = QSplitter(Qt.Horizontal)
@@ -284,11 +372,65 @@ class FilterWindow(QMainWindow):
         split.addWidget(right)
         split.setStretchFactor(1, 1)
         split.setSizes([left.minimumWidth(), 960])
-        self.setCentralWidget(split)
-        self._build_menu()
-        self.statusBar().showMessage("Ready")
+        root = QWidget()
+        layout = QVBoxLayout(root)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(split, 1)
+        bar = QHBoxLayout()
+        bar.setContentsMargins(8, 4, 8, 4)
+        bar.addStretch(1)
+        self.forward_btn = QPushButton(self.tr("Forward Design"))
+        self.forward_btn.clicked.connect(self.forward_design)
+        self.reverse_btn = QPushButton(self.tr("Reverse Verification"))
+        self.reverse_btn.clicked.connect(self.reverse_verify)
+        bar.addWidget(self.forward_btn)
+        bar.addWidget(self.reverse_btn)
+        layout.addLayout(bar)
+        self.setCentralWidget(root)
+        if self._menus is None:
+            self._build_menu()
+        else:
+            self._retranslate_menu()
+        self.statusBar().showMessage(self.tr("Ready"))
+        self._set_path(getattr(self, "path", None))
         self._sync_visibility()
-        self.schedule()
+        self.input_changed()
+        self._update_buttons()
+
+    def _language_changed(self, *_):
+        """Rebuild the interface after the language switched, keeping the design."""
+        try:
+            spec = self.spec()
+        except Exception:
+            spec = self.result.spec if self.result is not None else FilterSpec()
+        try:
+            view = self.view_state()
+        except Exception:
+            view = None
+        path = getattr(self, "path", None)
+        self.gen += 1
+        self.timer.stop()
+        self.est_timer.stop()
+        self._designing = False
+        old_est = getattr(self, "est_timer", None)
+        if old_est is not None:
+            old_est.deleteLater()
+        old_range = getattr(self, "range_dlg", None)
+        if old_range is not None:
+            old_range.close()
+            old_range.deleteLater()
+        self.result = None
+        self._result_mode = None
+        self._reverse_report = None
+        self._build_ui()
+        self.apply_spec(spec, view)
+        self._set_path(path)
+
+    def _sync_language_menu(self, *_):
+        """Keep the checked entry in sync when only the language preference changed."""
+        if self._language_menu is not None:
+            i18n.sync_language_menu(self._language_menu)
 
     # ------------------------------------------------------------------ left panel
     def _heading(self, num, title):
@@ -318,12 +460,12 @@ class FilterWindow(QMainWindow):
         col.setSpacing(4)
 
         # 1  Response: a row of toggle buttons
-        col.addWidget(self._heading(1, "Response"))
+        col.addWidget(self._heading(1, self.tr("Response")))
         row = QHBoxLayout()
         row.setSpacing(2)
         self.type_group = QButtonGroup(self)
         for i, t in enumerate(TYPES):
-            b = QPushButton(t)
+            b = QPushButton(response_label(t))
             b.setCheckable(True)
             b.setChecked(i == 0)
             self.type_group.addButton(b, i)
@@ -331,25 +473,27 @@ class FilterWindow(QMainWindow):
         col.addLayout(row)
 
         # 2  Approximation
-        col.addWidget(self._heading(2, "Approximation"))
+        col.addWidget(self._heading(2, self.tr("Approximation")))
         f2 = form_layout()
-        self.c_approx = QComboBox()
-        self.c_approx.addItems(APPROXIMATIONS)
-        self.c_approx.setCurrentText("Chebyshev")
+        self.c_approx = DataComboBox()
+        for name in APPROXIMATIONS:
+            self.c_approx.addItem(approximation_label(name), name)
+        self.c_approx.setCurrentIndex(self.c_approx.findData("Chebyshev"))
         f2.addRow(self.c_approx)
-        self.chk_single = QCheckBox("Singly terminated (far end open or shorted)")
-        self.chk_single.setToolTip("The building block of diplexers and multiplexers: the source "
-                                   "resistance on one side only.")
+        self.chk_single = QCheckBox(self.tr("Singly terminated (far end open or shorted)"))
+        self.chk_single.setToolTip(self.tr(
+            "The building block of diplexers and multiplexers: the source resistance on one side only."))
         f2.addRow(self.chk_single)
-        self.c_even = QComboBox()
-        self.c_even.addItems(["Type C: equal terminations", "Type B: unequal terminations"])
-        self.l_even = QLabel("Even order")
+        self.c_even = DataComboBox()
+        self.c_even.addItem(self.tr("Type C: equal terminations"), "C")
+        self.c_even.addItem(self.tr("Type B: unequal terminations"), "B")
+        self.l_even = QLabel(self.tr("Even order"))
         f2.addRow(self.l_even, self.c_even)
         col.addLayout(f2)
 
         # 3  Circuit
-        col.addWidget(self._heading(3, "Circuit"))
-        self.c_circuit = QComboBox()
+        col.addWidget(self._heading(3, self.tr("Circuit")))
+        self.c_circuit = DataComboBox()
         self.c_circuit.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.c_circuit.setMinimumContentsLength(20)
         self.sub_names = []
@@ -357,17 +501,17 @@ class FilterWindow(QMainWindow):
         col.addWidget(self.c_circuit)
 
         # 4  Specification
-        col.addWidget(self._heading(4, "Specification"))
+        col.addWidget(self._heading(4, self.tr("Specification")))
         form = form_layout()
         self.e_rs = QLineEdit("50")
         self.e_fc = EngSpinBox("100", 1e6, ratio=1.01)       # 1 % per click
-        self.l_fc = QLabel("Cutoff frequency (MHz)")
+        self.l_fc = QLabel(self.tr("Cutoff frequency (MHz)"))
         self.e_bw = EngSpinBox("10", 1e6, ratio=1.01)
-        self.l_bw = QLabel("Bandwidth (MHz)")
+        self.l_bw = QLabel(self.tr("Bandwidth (MHz)"))
         # shared resonator L (or C): 2 % per click shifts the skirt balance left/right
         self.e_res = EngSpinBox("", 1e-9, ratio=1.02)
-        self.e_res.setPlaceholderText("auto")
-        self.l_res = QLabel("Resonator L (nH)")
+        self.e_res.setPlaceholderText(self.tr("auto"))
+        self.l_res = QLabel(self.tr("Resonator L (nH)"))
         self.s_order = QSpinBox()
         self.s_order.setRange(1, 25)
         self.s_order.setValue(5)
@@ -378,11 +522,11 @@ class FilterWindow(QMainWindow):
             e.setMaximumWidth(56)
         est = QHBoxLayout()
         est.setContentsMargins(0, 0, 0, 0)
-        est.addWidget(QLabel("for"))
+        est.addWidget(QLabel(self.tr("for")))
         est.addWidget(self.e_est_a)
-        est.addWidget(QLabel("dB at"))
+        est.addWidget(QLabel(self.tr("dB at")))
         est.addWidget(self.e_est_f)
-        est.addWidget(QLabel("MHz"))
+        est.addWidget(QLabel(self.tr("MHz")))
         est.addStretch(1)
         self.l_est = QLabel()
         self.l_est.setTextFormat(Qt.RichText)
@@ -393,9 +537,11 @@ class FilterWindow(QMainWindow):
         self.e_ripple.setSingleStep(0.01)
         self.e_ripple.setValue(0.1)
         self.e_aa = QLineEdit("")
-        self.e_aa.setPlaceholderText("default")
-        self.c_espec = QComboBox()
-        self.c_espec.addItems(["Minimum attenuation", "Stopband frequency", "Stepped mask"])
+        self.e_aa.setPlaceholderText(self.tr("default"))
+        self.c_espec = DataComboBox()
+        self.c_espec.addItem(self.tr("Minimum attenuation"), "Amin")
+        self.c_espec.addItem(self.tr("Stopband frequency"), "Fs")
+        self.c_espec.addItem(self.tr("Stepped mask"), "Mask")
         self.e_amin = QDoubleSpinBox()
         self.e_amin.setDecimals(2)
         self.e_amin.setRange(1.0, 200.0)
@@ -404,20 +550,21 @@ class FilterWindow(QMainWindow):
         self.e_fs = QLineEdit("150")
         # stepped stopband mask: start-stop:dB segments in MHz (the zeros are placed to meet it)
         self.e_mask = QLineEdit("125-200:40, 200-:60")
-        self.e_mask.setToolTip("Segments start-stop:attenuation in MHz and dB, separated by commas; an empty "
-                               "stop means 'and above' (e.g. 125-200:40, 200-:60). The notches are placed "
-                               "so that every step has the same margin.")
-        self.l_mask = QLabel("Mask (MHz:dB)")
-        self.l_amin = QLabel("Stopband Amin (dB)")
-        self.l_fs = QLabel("Stopband Fs (MHz)")
-        self.l_espec = QLabel("Stopband set by")
-        self.l_ripple = QLabel("Passband ripple (dB)")
-        self.l_aa = QLabel("Edge attenuation (dB)")
-        form.addRow("Impedance R (Ω)", self.e_rs)
+        self.e_mask.setToolTip(self.tr(
+            "Segments start-stop:attenuation in MHz and dB, separated by commas; an empty "
+            "stop means 'and above' (e.g. 125-200:40, 200-:60). The notches are placed "
+            "so that every step has the same margin."))
+        self.l_mask = QLabel(self.tr("Mask (MHz:dB)"))
+        self.l_amin = QLabel(self.tr("Stopband Amin (dB)"))
+        self.l_fs = QLabel(self.tr("Stopband Fs (MHz)"))
+        self.l_espec = QLabel(self.tr("Stopband set by"))
+        self.l_ripple = QLabel(self.tr("Passband ripple (dB)"))
+        self.l_aa = QLabel(self.tr("Edge attenuation (dB)"))
+        form.addRow(self.tr("Impedance R (Ω)"), self.e_rs)
         form.addRow(self.l_fc, self.e_fc)
         form.addRow(self.l_bw, self.e_bw)
-        form.addRow("Order", self.s_order)
-        form.addRow("Order needed", est)
+        form.addRow(self.tr("Order"), self.s_order)
+        form.addRow(self.tr("Order needed"), est)
         form.addRow(self.l_est)
         form.addRow(self.l_ripple, self.e_ripple)
         form.addRow(self.l_aa, self.e_aa)
@@ -433,35 +580,48 @@ class FilterWindow(QMainWindow):
         self.e_theta.setSingleStep(1.0)
         self.e_theta.setValue(45.0)
         self.e_theta.setSuffix(" °")
-        self.l_theta = QLabel("Line length at f0")
+        self.l_theta = QLabel(self.tr("Line length at f0"))
         form.addRow(self.l_theta, self.e_theta)
-        self.chk_edges = QCheckBox("Exact band edges (re-tune coupled filter)")
+        self.chk_edges = QCheckBox(self.tr("Exact band edges (re-tune coupled filter)"))
         self.chk_edges.setChecked(True)
-        self.chk_edges.setToolTip("Off: plain narrow-band formulas -- the edges then "
-                                  "move when you change the resonator value.")
+        self.chk_edges.setToolTip(self.tr(
+            "Off: plain narrow-band formulas -- the edges then move when you change the resonator value."))
         form.addRow(self.chk_edges)
         # tubular / tumbular: a series coil (tumbular: capacitor) at each port lifts the
         # upper limit of the resonator inductor (lower limit of the tumbular capacitor)
-        self.chk_coils = QCheckBox("End coils (extend the resonator range)")
-        self.chk_coils.setToolTip("Adds a series element at each port once the resonator value goes past the "
-                                  "point where the end capacitor to ground vanishes; below that point "
-                                  "nothing changes.")
+        self.chk_coils = QCheckBox(self.tr("End coils (extend the resonator range)"))
+        self.chk_coils.setToolTip(self.tr(
+            "Adds a series element at each port once the resonator value goes past the "
+            "point where the end capacitor to ground vanishes; below that point "
+            "nothing changes."))
         form.addRow(self.chk_coils)
 
         # 5  Components: rows in the same form, so its fields line up with section 4
-        form.addRow(self._heading(5, "Components"))
-        self.c_std = QComboBox()
-        self.c_std.addItems(SERIES_NAMES)
-        self.chk_retune = QCheckBox("Re-tune others while snapping")
+        form.addRow(self._heading(5, self.tr("Components")))
+        self.c_std_l = DataComboBox()
+        self.c_std_c = DataComboBox()
+        for combo in (self.c_std_l, self.c_std_c):
+            for name in SERIES_NAMES:
+                combo.addItem(series_label(name), name)
+        self.c_tol_l = DataComboBox()
+        self.c_tol_c = DataComboBox()
+        for combo in (self.c_tol_l, self.c_tol_c):
+            for tol in TOLERANCES:
+                combo.addItem(f"{tol:g}%", float(tol))
+            combo.setCurrentIndex(combo.findData(5.0))
+        self.chk_retune = QCheckBox(self.tr("Re-tune others while snapping"))
         self.chk_retune.setChecked(True)
         self.e_ql = QLineEdit("")
         self.e_qc = QLineEdit("")
-        self.e_ql.setPlaceholderText("lossless")
-        self.e_qc.setPlaceholderText("lossless")
-        form.addRow("Values", self.c_std)
+        self.e_ql.setPlaceholderText(self.tr("lossless"))
+        self.e_qc.setPlaceholderText(self.tr("lossless"))
+        form.addRow(self.tr("Inductor E-series"), self.c_std_l)
+        form.addRow(self.tr("Inductor tolerance"), self.c_tol_l)
+        form.addRow(self.tr("Capacitor E-series"), self.c_std_c)
+        form.addRow(self.tr("Capacitor tolerance"), self.c_tol_c)
         form.addRow(self.chk_retune)
-        form.addRow("Inductor Q", self.e_ql)
-        form.addRow("Capacitor Q", self.e_qc)
+        form.addRow(self.tr("Inductor Q"), self.e_ql)
+        form.addRow(self.tr("Capacitor Q"), self.e_qc)
         col.addLayout(form)
 
         # result summary
@@ -482,23 +642,27 @@ class FilterWindow(QMainWindow):
         self.chk_auto = self.range_dlg.chk_auto
         self.e_f1, self.e_f2, self.s_pts = self.range_dlg.e_f1, self.range_dlg.e_f2, self.range_dlg.s_pts
 
-        # signals: selections change which inputs apply, every input triggers a redesign
+        # signals: selections change which inputs apply; changing inputs only refreshes
+        # the order estimate.  Forward Design is the only automatic-synthesis trigger.
         self.est_timer = QTimer(self, singleShot=True, interval=150)
         self.est_timer.timeout.connect(self._update_estimate)
-        reselect = lambda *_: (self._sync_visibility(), self.schedule())  # noqa: E731
+        reselect = lambda *_: (self._sync_visibility(), self.input_changed())  # noqa: E731
         self.type_group.idClicked.connect(reselect)
         for c in (self.c_approx, self.c_circuit, self.c_even, self.c_espec):
             c.currentIndexChanged.connect(reselect)
         self.chk_single.toggled.connect(reselect)
         for e in (self.e_ripple, self.e_amin, self.e_theta):
-            e.valueChanged.connect(self.schedule)
+            e.valueChanged.connect(self.input_changed)
         for e in (self.e_rs, self.e_fc, self.e_bw, self.e_res, self.e_aa, self.e_fs, self.e_mask,
                   self.e_ql, self.e_qc):
-            e.textChanged.connect(self.schedule)
-        self.s_order.valueChanged.connect(self.schedule)
+            e.textChanged.connect(self.input_changed)
+        self.s_order.valueChanged.connect(self.input_changed)
         for c in (self.chk_edges, self.chk_coils, self.chk_retune):
-            c.toggled.connect(self.schedule)
-        self.c_std.currentIndexChanged.connect(self.schedule)
+            c.toggled.connect(self.input_changed)
+        for c in (self.c_std_l, self.c_std_c):
+            c.currentIndexChanged.connect(self.input_changed)
+        for c in (self.c_tol_l, self.c_tol_c):
+            c.currentIndexChanged.connect(self._std_tolerance_changed)
         for e in (self.e_est_f, self.e_est_a):
             e.textChanged.connect(self.est_timer.start)
         for e in (self.e_f1, self.e_f2):
@@ -515,6 +679,7 @@ class FilterWindow(QMainWindow):
         need = (panel.minimumSizeHint().width() + scroll.verticalScrollBar().sizeHint().width()
                 + 2 * scroll.frameWidth())
         scroll.setMinimumWidth(max(360, need))
+        self.left_scroll = scroll
         return scroll
 
     # ------------------------------------------------------------------ right panel
@@ -523,25 +688,27 @@ class FilterWindow(QMainWindow):
         the schematic (in a scroll area)."""
         pg.setConfigOptions(antialias=True)
         self.schematic = SchematicView()
+        self.schematic.branchDoubleClicked.connect(self._edit_branch)
+        self.schematic.setToolTip(self.tr("Double-click an element to edit its value"))
         pal = self.palette()
         bg = pal.base().color()
         fg = pal.text().color()
 
         self.plot_resp = pg.PlotWidget(background=bg)
         self.plot_gd = pg.PlotWidget(background=bg)
-        for pw, ylab in ((self.plot_resp, "dB"), (self.plot_gd, "Group delay (ns)")):
+        for pw, ylab in ((self.plot_resp, "dB"), (self.plot_gd, self.tr("Group delay (ns)"))):
             pi = pw.getPlotItem()
             pi.showGrid(x=True, y=True, alpha=0.25)
-            pi.setLabel("bottom", "Frequency", units="Hz")
+            pi.setLabel("bottom", self.tr("Frequency"), units="Hz")
             pi.setLabel("left", ylab)
             for ax in ("left", "bottom"):
                 pi.getAxis(ax).setTextPen(fg)
                 pi.getAxis(ax).setPen(fg)
             pi.addLegend(offset=(-10, 10))
-        self.c_ideal = self.plot_resp.plot(name="S21 ideal", pen=pg.mkPen(C_IDEAL, width=1.2, style=Qt.DashLine))
+        self.c_ideal = self.plot_resp.plot(name=self.tr("S21 ideal"), pen=pg.mkPen(C_IDEAL, width=1.2, style=Qt.DashLine))
         self.c_s21 = self.plot_resp.plot(name="S21", pen=pg.mkPen(C_S21, width=2))
         self.c_s11 = self.plot_resp.plot(name="S11", pen=pg.mkPen(C_S11, width=1.5))
-        self.c_gd = self.plot_gd.plot(name="Group delay", pen=pg.mkPen(C_S21, width=2))
+        self.c_gd = self.plot_gd.plot(name=self.tr("Group delay"), pen=pg.mkPen(C_S21, width=2))
         self.c_mask = self.plot_resp.plot(pen=pg.mkPen(C_EXTRA, width=1.5, style=Qt.DashLine),  # no legend entry
                                           connect="finite")
         self.plot_resp.setYRange(-80, 2)
@@ -568,18 +735,18 @@ class FilterWindow(QMainWindow):
         self.elements.setFont(mono_font(10))
 
         self.smith = SmithChart(fg, bg)
-        self.plot_td = new_plot(bg, fg, left="Step / impulse", bottom="Time", bottom_units="s")
-        self.c_step = self.plot_td.plot(name="Step response", pen=pg.mkPen(C_S21, width=2))
-        self.c_imp = self.plot_td.plot(name="Impulse response (peak = 1)", pen=pg.mkPen(C_EXTRA, width=1.5))
+        self.plot_td = new_plot(bg, fg, left=self.tr("Step / impulse"), bottom=self.tr("Time"), bottom_units="s")
+        self.c_step = self.plot_td.plot(name=self.tr("Step response"), pen=pg.mkPen(C_S21, width=2))
+        self.c_imp = self.plot_td.plot(name=self.tr("Impulse response (peak = 1)"), pen=pg.mkPen(C_EXTRA, width=1.5))
         self.mc_tab = MonteCarloTab(self, fg, bg)
 
         self.tabs = QTabWidget()
-        self.tabs.addTab(self.plot_resp, "Response")
-        self.tabs.addTab(self.plot_gd, "Group delay")
-        self.tabs.addTab(self.smith, "Smith chart")
-        self.tabs.addTab(self.plot_td, "Time domain")
-        self.tabs.addTab(self.mc_tab, "Monte Carlo")
-        self.tabs.addTab(self.elements, "Element values")
+        self.tabs.addTab(self.plot_resp, self.tr("Response"))
+        self.tabs.addTab(self.plot_gd, self.tr("Group delay"))
+        self.tabs.addTab(self.smith, self.tr("Smith chart"))
+        self.tabs.addTab(self.plot_td, self.tr("Time domain"))
+        self.tabs.addTab(self.mc_tab, self.tr("Monte Carlo"))
+        self.tabs.addTab(self.elements, self.tr("Element values"))
         self.tabs.currentChanged.connect(lambda *_: self._update_time())
 
         # the schematic keeps a readable minimum size; long ladders scroll sideways
@@ -596,94 +763,117 @@ class FilterWindow(QMainWindow):
         self.right_split = split
         return split
 
+    def _action_labels(self):
+        """Current-language texts of every menu and action (used when rebuilding the UI)."""
+        return {
+            "file": self.tr("&File"), "view": self.tr("&View"), "tools": self.tr("&Tools"),
+            "help": self.tr("&Help"),
+            "open": self.tr("Open design…"), "save": self.tr("Save design"),
+            "save_as": self.tr("Save design as…"), "export_report": self.tr("Export report (PDF)…"),
+            "save_picture": self.tr("Save picture (PNG)…"), "export_s2p": self.tr("Export S2P (Touchstone)…"),
+            "export_spice": self.tr("Export SPICE netlist…"), "copy_values": self.tr("Copy element values"),
+            "quit": self.tr("Quit"), "plot_range": self.tr("Plot range…"),
+            "clear_markers": self.tr("Clear markers"), "diplexer": self.tr("Diplexer…"),
+            "coil": self.tr("Air-core coil…"), "guide": self.tr("User guide"),
+            "github": self.tr("VektorFIL on GitHub"), "log_folder": self.tr("Show log folder"),
+            "licenses": self.tr("Licenses…"), "about": self.tr("About VektorFIL…"),
+        }
+
+    def _add_menu_action(self, menu, key, labels, slot, shortcut=None):
+        """Create and remember one menu action, so it can be retranslated in place."""
+        action = QAction(labels[key], self)
+        if shortcut:
+            action.setShortcut(shortcut)
+        action.triggered.connect(slot)
+        menu.addAction(action)
+        self._menu_actions[key] = action
+        return action
+
     def _build_menu(self):
         """File: designs, exports, copy, quit.  View: plot range, markers.  Tools: diplexer,
-        coil.  Help."""
-        m = self.menuBar().addMenu("&File")
-        for text, key, slot in (("Open design…", "Ctrl+O", self.open_design), ("Save design", "Ctrl+S", self.save_design),
-                                ("Save design as…", "Ctrl+Shift+S", self.save_design_as)):
-            a = QAction(text, self)
-            a.setShortcut(key)
-            a.triggered.connect(slot)
-            m.addAction(a)
+        coil.  Language.  Help."""
+        labels = self._action_labels()
+        self._menus = {}
+        self._menu_actions = {}
+        m = self.menuBar().addMenu(labels["file"])
+        self._menus["file"] = m
+        self._add_menu_action(m, "open", labels, self.open_design, "Ctrl+O")
+        self._add_menu_action(m, "save", labels, self.save_design, "Ctrl+S")
+        self._add_menu_action(m, "save_as", labels, self.save_design_as, "Ctrl+Shift+S")
         m.addSeparator()
-        a = QAction("Export report (PDF)…", self)
-        a.triggered.connect(self.export_report)
-        m.addAction(a)
-        a = QAction("Save picture (PNG)…", self)
-        a.triggered.connect(self.save_picture)
-        m.addAction(a)
-        a = QAction("Export S2P (Touchstone)…", self)
-        a.triggered.connect(self.export_s2p)
-        m.addAction(a)
-        a = QAction("Export SPICE netlist…", self)
-        a.triggered.connect(self.export_spice)
-        m.addAction(a)
-        a = QAction("Copy element values", self)
-        a.triggered.connect(lambda: QGuiApplication.clipboard().setText(self.elements.toPlainText()))
-        m.addAction(a)
+        self._add_menu_action(m, "export_report", labels, self.export_report)
+        self._add_menu_action(m, "save_picture", labels, self.save_picture)
+        self._add_menu_action(m, "export_s2p", labels, self.export_s2p)
+        self._add_menu_action(m, "export_spice", labels, self.export_spice)
+        self._add_menu_action(
+            m, "copy_values", labels,
+            lambda: QGuiApplication.clipboard().setText(self.elements.toPlainText()))
         m.addSeparator()
-        a = QAction("Quit", self)
-        a.triggered.connect(self.close)
-        m.addAction(a)
-        v = self.menuBar().addMenu("&View")
-        a = QAction("Plot range…", self)
-        a.triggered.connect(lambda: (self.range_dlg.show(), self.range_dlg.raise_()))
-        v.addAction(a)
-        a = QAction("Clear markers", self)
-        a.triggered.connect(self.clear_markers)
-        v.addAction(a)
-        t = self.menuBar().addMenu("&Tools")
-        a = QAction("Diplexer…", self)
-        a.triggered.connect(self.open_diplexer)
-        t.addAction(a)
-        a = QAction("Air-core coil…", self)
-        a.triggered.connect(self.open_coil)
-        t.addAction(a)
-        h = self.menuBar().addMenu("&Help")
-        a = QAction("User guide", self)
-        a.setShortcut("F1")
-        a.triggered.connect(self.open_guide)
-        h.addAction(a)
-        a = QAction("VektorFIL on GitHub", self)
-        a.triggered.connect(lambda: QDesktopServices.openUrl(QUrl(GITHUB_URL)))
-        h.addAction(a)
-        a = QAction("Show log folder", self)
-        a.triggered.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(app_paths.data_dir()))))
-        h.addAction(a)
+        self._add_menu_action(m, "quit", labels, self.close)
+        v = self.menuBar().addMenu(labels["view"])
+        self._menus["view"] = v
+        self._add_menu_action(v, "plot_range", labels,
+                              lambda: (self.range_dlg.show(), self.range_dlg.raise_()))
+        self._add_menu_action(v, "clear_markers", labels, self.clear_markers)
+        t = self.menuBar().addMenu(labels["tools"])
+        self._menus["tools"] = t
+        self._add_menu_action(t, "diplexer", labels, self.open_diplexer)
+        self._add_menu_action(t, "coil", labels, self.open_coil)
+        self._language_menu = i18n.language_menu(self.menuBar())
+        self.menuBar().addMenu(self._language_menu)
+        self._sync_language_menu()
+        h = self.menuBar().addMenu(labels["help"])
+        self._menus["help"] = h
+        self._add_menu_action(h, "guide", labels, self.open_guide, "F1")
+        self._add_menu_action(h, "github", labels,
+                              lambda: QDesktopServices.openUrl(QUrl(GITHUB_URL)))
+        self._add_menu_action(h, "log_folder", labels, lambda: QDesktopServices.openUrl(
+            QUrl.fromLocalFile(str(app_paths.data_dir()))))
         h.addSeparator()
-        a = QAction("Licenses…", self)
-        a.triggered.connect(self.show_licenses)
-        h.addAction(a)
-        a = QAction("About VektorFIL…", self)
-        a.triggered.connect(self.show_about)
-        h.addAction(a)
+        self._add_menu_action(h, "licenses", labels, self.show_licenses)
+        self._add_menu_action(h, "about", labels, self.show_about)
+
+    def _retranslate_menu(self):
+        """Update menu and action texts in place (safe while a menu action is signalling)."""
+        labels = self._action_labels()
+        for key, menu in self._menus.items():
+            menu.setTitle(labels[key])
+        for key, action in self._menu_actions.items():
+            action.setText(labels[key])
+        if self._language_menu is not None:
+            i18n.retranslate_language_menu(self._language_menu)
+            self._sync_language_menu()
 
     # ------------------------------------------------------------------ help
     def open_guide(self):
-        """Open the bundled user guide (docs/index.html) in the default browser."""
-        p = app_paths.resource("docs", "index.html")
-        if p.exists():
+        """Open the bundled user guide (Chinese edition when available) in the browser."""
+        chinese = i18n.current_language() == "zh_CN"
+        candidates = (("index.zh-CN.html",) if chinese else ()) + ("index.html",)
+        p = next((app_paths.resource("docs", name) for name in candidates
+                  if app_paths.resource("docs", name).exists()), None)
+        if p is not None:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(p)))
         else:
-            QMessageBox.information(self, "User guide", "The user guide was not found next to the program.")
+            QMessageBox.information(self, self.tr("User guide"),
+                                    self.tr("The user guide was not found next to the program."))
 
     def show_about(self):
         """Version, author, licence and links."""
         QMessageBox.about(
-            self, "About VektorFIL",
-            f"<h3>VektorFIL {__version__}</h3>"
-            "<p>Interactive L-C filter and diplexer synthesis.</p>"
-            "<p>by <b>Pieter Ibelings</b><br>Copyright © 2026 Pieter Ibelings</p>"
-            "<p>Created from scratch with the help of Claude (Anthropic), written from published "
-            "filter-synthesis theory. It contains no code or data from any other program.</p>"
-            "<p>This program is free software: you can redistribute it and/or modify it under the "
-            "terms of the GNU General Public License as published by the Free Software Foundation, "
-            "either version 3 of the License, or (at your option) any later version. It comes with "
-            "<b>absolutely no warranty</b>.</p>"
-            f"<p><a href='{GITHUB_URL}'>{GITHUB_URL}</a></p>"
-            "<p>Built with Python, Qt for Python (PySide6, LGPLv3), numpy, scipy, mpmath and "
-            "pyqtgraph — see Help → Licenses.</p>")
+            self, self.tr("About VektorFIL"),
+            self.tr(
+                "<h3>VektorFIL {version}</h3>"
+                "<p>Interactive L-C filter and diplexer synthesis.</p>"
+                "<p>by <b>Pieter Ibelings</b><br>Copyright © 2026 Pieter Ibelings</p>"
+                "<p>Created from scratch with the help of Claude (Anthropic), written from published "
+                "filter-synthesis theory. It contains no code or data from any other program.</p>"
+                "<p>This program is free software: you can redistribute it and/or modify it under the "
+                "terms of the GNU General Public License as published by the Free Software Foundation, "
+                "either version 3 of the License, or (at your option) any later version. It comes with "
+                "<b>absolutely no warranty</b>.</p>"
+                "<p><a href='{url}'>{url}</a></p>"
+                "<p>Built with Python, Qt for Python (PySide6, LGPLv3), numpy, scipy, mpmath and "
+                "pyqtgraph — see Help → Licenses.</p>").format(version=__version__, url=GITHUB_URL))
 
     def show_licenses(self):
         """Show the program licence and the third-party notices."""
@@ -693,12 +883,12 @@ class FilterWindow(QMainWindow):
             if p.exists():
                 parts.append(f"===== {name} =====\n\n" + p.read_text(encoding="utf-8", errors="replace"))
         dlg = QDialog(self)
-        dlg.setWindowTitle("Licenses")
+        dlg.setWindowTitle(self.tr("Licenses"))
         dlg.resize(760, 600)
         lay = QVBoxLayout(dlg)
         txt = QPlainTextEdit(readOnly=True)
         txt.setFont(mono_font(9))
-        txt.setPlainText("\n\n".join(parts) or "Licence files not found.")
+        txt.setPlainText("\n\n".join(parts) or self.tr("Licence files not found."))
         lay.addWidget(txt)
         bb = QDialogButtonBox(QDialogButtonBox.Close)
         bb.rejected.connect(dlg.reject)
@@ -715,7 +905,8 @@ class FilterWindow(QMainWindow):
         cur = self.current_subtype() if self.sub_names else SHUNT_FIRST
         self.c_circuit.blockSignals(True)
         self.c_circuit.clear()
-        self.c_circuit.addItems(names)
+        for name in names:
+            self.c_circuit.addItem(subtype_label(name), name)
         self.c_circuit.setCurrentIndex(names.index(cur) if cur in names else 0)
         self.c_circuit.blockSignals(False)
         self.sub_names = names
@@ -726,7 +917,7 @@ class FilterWindow(QMainWindow):
 
     def current_shape(self):
         """Approximation name as FilterSpec uses it ('Chebyshev, singly terminated')."""
-        base = self.c_approx.currentText()
+        base = self.c_approx.currentData() or self.c_approx.currentText()
         single = self.chk_single.isChecked() and base in SINGLE_OK
         return base + SINGLE if single else base
 
@@ -737,7 +928,9 @@ class FilterWindow(QMainWindow):
         if approximation is not None:
             if approximation.endswith(SINGLE):
                 approximation, single = approximation[:-len(SINGLE)], True
-            self.c_approx.setCurrentText(approximation)
+            index = self.c_approx.findData(approximation)
+            if index >= 0:
+                self.c_approx.setCurrentIndex(index)
         if single is not None:
             self.chk_single.setChecked(single)
         self._sync_visibility()
@@ -748,11 +941,11 @@ class FilterWindow(QMainWindow):
     def _sync_visibility(self):
         """Show only the inputs that apply to the selected response, approximation and circuit."""
         ftype = TYPES[self.type_group.checkedId()]
-        base_shape = self.c_approx.currentText()
+        base_shape = self.c_approx.currentData() or self.c_approx.currentText()
         self.chk_single.setEnabled(base_shape in SINGLE_OK)
         self._rebuild_subtypes(ftype, self.current_shape())
         band = ftype in ("Bandpass", "Bandstop")
-        self.l_fc.setText("Center frequency (MHz)" if band else "Cutoff frequency (MHz)")
+        self.l_fc.setText(self.tr("Center frequency (MHz)") if band else self.tr("Cutoff frequency (MHz)"))
         self.l_bw.setVisible(band)
         self.e_bw.setVisible(band)
         sub = self.current_subtype() if ftype == "Bandpass" else ""
@@ -761,11 +954,16 @@ class FilterWindow(QMainWindow):
         self.e_res.setVisible(ru is not None)
         self.chk_edges.setVisible(ru is not None)
         self.chk_coils.setVisible(sub in ("Tubular", "Tumbular"))
-        self.chk_coils.setText("End capacitors (extend the resonator range)" if sub == "Tumbular"
-                               else "End coils (extend the resonator range)")
+        self.chk_coils.setText(self.tr("End capacitors (extend the resonator range)") if sub == "Tumbular"
+                               else self.tr("End coils (extend the resonator range)"))
         self.l_theta.setVisible(ru == "Z")
         self.e_theta.setVisible(ru == "Z")
-        self.l_res.setText({"C": "Resonator C (pF)", "Z": "Resonator line Z0 (Ω)"}.get(ru, "Resonator L (nH)"))
+        if ru == "C":
+            self.l_res.setText(self.tr("Resonator C (pF)"))
+        elif ru == "Z":
+            self.l_res.setText(self.tr("Resonator line Z0 (Ω)"))
+        else:
+            self.l_res.setText(self.tr("Resonator L (nH)"))
         unit = {"C": 1e-12, "Z": 1.0}.get(ru, 1e-9)
         if unit != self.e_res.unit_mult:
             # switching between a shared L and a shared C: the old number means nothing now
@@ -773,7 +971,7 @@ class FilterWindow(QMainWindow):
             self.e_res.auto_hint = None
             self.e_res.setText("")
         ell = base_shape == "Elliptic"
-        by = ELLIPTIC_BY[self.c_espec.currentIndex()]
+        by = self.c_espec.currentData() or "Amin"
         by_amin = by == "Amin"
         for w in (self.l_espec, self.c_espec):
             w.setVisible(ell)
@@ -782,8 +980,9 @@ class FilterWindow(QMainWindow):
         self.l_fs.setVisible(ell and by == "Fs")
         self.l_mask.setVisible(ell and by == "Mask")
         self.e_mask.setVisible(ell and by == "Mask")
-        self.l_fs.setText("Stopband Fs (MHz)" + (" (upper)" if ftype == "Bandpass" else
-                                                  " (lower)" if ftype == "Bandstop" else ""))
+        self.l_fs.setText(self.tr("Stopband Fs (MHz) (upper)") if ftype == "Bandpass" else
+                          self.tr("Stopband Fs (MHz) (lower)") if ftype == "Bandstop" else
+                          self.tr("Stopband Fs (MHz)"))
         self.e_fs.setVisible(ell and by == "Fs")
         self.l_even.setVisible(ell)
         self.c_even.setVisible(ell)
@@ -792,8 +991,8 @@ class FilterWindow(QMainWindow):
         self.e_ripple.setVisible(rip)
         self.l_aa.setVisible(not ell)
         self.e_aa.setVisible(not ell)
-        self.e_aa.setPlaceholderText("3.0103 (default)" if base_shape in ("Butterworth", "Bessel")
-                                     else "= ripple (default)")
+        self.e_aa.setPlaceholderText(self.tr("3.0103 (default)") if base_shape in ("Butterworth", "Bessel")
+                                     else self.tr("= ripple (default)"))
         self.est_timer.start()
 
     def spec(self) -> FilterSpec:
@@ -806,6 +1005,10 @@ class FilterWindow(QMainWindow):
         res_val = None
         if ru and self.e_res.text().strip():
             res_val = self.e_res.value()
+        series_l = self.c_std_l.currentData() or "Ideal"
+        series_c = self.c_std_c.currentData() or "Ideal"
+        tol_l = float(self.c_tol_l.currentData() or 5.0)
+        tol_c = float(self.c_tol_c.currentData() or 5.0)
         return FilterSpec(
             ftype=TYPES[self.type_group.checkedId()],
             shape=self.current_shape(),
@@ -820,16 +1023,20 @@ class FilterWindow(QMainWindow):
             r_source=parse_value(self.e_rs.text()),
             ripple_db=self.e_ripple.value(),
             aa_db=parse_value(self.e_aa.text()),
-            elliptic_spec=ELLIPTIC_BY[self.c_espec.currentIndex()],
+            elliptic_spec=self.c_espec.currentData() or "Amin",
             mask=(parse_mask(self.e_mask.text())
-                  if ELLIPTIC_BY[self.c_espec.currentIndex()] == "Mask" and self.c_approx.currentText() == "Elliptic"
+                  if self.c_espec.currentData() == "Mask" and self.c_approx.currentData() == "Elliptic"
                   else ()),
             amin_db=self.e_amin.value(),
             fs=parse_value(self.e_fs.text(), 1e6) or 0,
-            even_type="CB"[self.c_even.currentIndex()],
+            even_type=self.c_even.currentData() or "C",
             q_l=opt(self.e_ql),
             q_c=opt(self.e_qc),
-            std_series=self.c_std.currentText(),
+            std_series=legacy_std_series(series_l, series_c, tol_l, tol_c),
+            std_series_l=series_l,
+            std_series_c=series_c,
+            std_tol_l=tol_l,
+            std_tol_c=tol_c,
             std_retune=self.chk_retune.isChecked(),
         )
 
@@ -841,103 +1048,633 @@ class FilterWindow(QMainWindow):
             fs = parse_value(self.e_est_f.text(), 1e6)
             as_db = parse_value(self.e_est_a.text())
             if not fs or not as_db or sp.fc is None:
-                raise ValueError("enter an attenuation and a frequency")
+                raise ValueError(self.tr("enter an attenuation and a frequency"))
             res = estimate_orders(sp.ftype, sp.fc, fs, sp.ripple_db, as_db, bw=sp.bw)
         except Exception as e:
             self.l_est.setText(f"<i>{str(e)[:60]}</i>")
             return
         if all(v is None for v in res.values()):
-            side = {"Lowpass": "above the cutoff", "Highpass": "below the cutoff",
-                    "Bandpass": "outside the band", "Bandstop": "inside the stopband"}[sp.ftype]
-            self.l_est.setText(f"<i>choose a frequency {side}</i>")
+            side = {
+                "Lowpass": self.tr("above the cutoff"),
+                "Highpass": self.tr("below the cutoff"),
+                "Bandpass": self.tr("outside the band"),
+                "Bandstop": self.tr("inside the stopband"),
+            }[sp.ftype]
+            message = self.tr("choose a frequency {side}").format(side=side)
+            self.l_est.setText(f"<i>{message}</i>")
             return
-        self.l_est.setText(" · ".join(f"{k} <b>{'—' if v is None else v}</b>" for k, v in res.items()))
+        self.l_est.setText(" · ".join(
+            f"{approximation_label(k)} <b>{'—' if v is None else v}</b>" for k, v in res.items()))
 
     # ------------------------------------------------------------------ compute
+    def input_changed(self, *_):
+        """An input changed: refresh only the live order estimate.
+
+        Forward synthesis is deliberately not triggered here.  The Forward Design
+        button (or the programmatic ``schedule``/``forward_design`` helper) starts it.
+        """
+        if getattr(self, "est_timer", None) is not None:
+            self.est_timer.start()
+
+    def forward_design(self, *_):
+        """The Forward Design button: synthesize component values for the current spec."""
+        if self._designing:
+            return
+        self.timer.stop()
+        self._launch()
+
     def schedule(self, *_):
+        """Programmatic forward-design trigger kept for scripts (debounced)."""
         self.timer.start()
         self.est_timer.start()
 
+    def _std_tolerance_changed(self, *_):
+        """A component-value tolerance also seeds the Monte Carlo tolerance fields."""
+        self._sync_mc_tolerances()
+        self.input_changed()
+
+    def _sync_mc_tolerances(self):
+        tab = getattr(self, "mc_tab", None)
+        if tab is not None:
+            tab.set_tolerances(self.c_tol_l.currentData() or 5.0,
+                               self.c_tol_c.currentData() or 5.0)
+
+    def _update_buttons(self):
+        """Forward is enabled when idle; Reverse needs a circuit to verify."""
+        if not hasattr(self, "forward_btn") or not hasattr(self, "reverse_btn"):
+            return
+        self.forward_btn.setEnabled(not self._designing)
+        self.reverse_btn.setEnabled(self.result is not None and not self._designing)
+
     def _launch(self):
-        """Start a design job for the current inputs (called by the debounce timer)."""
+        """Start a design job for the current inputs."""
+        if self._designing:
+            return
         try:
             spec = self.spec()
             if spec.fc is None or spec.r_source is None:
-                raise ValueError("enter cutoff frequency and impedance")
+                raise ValueError(self.tr("enter cutoff frequency and impedance"))
         except Exception as e:
-            self.statusBar().showMessage(f"Input: {e}")
+            self.statusBar().showMessage(self.tr("Input: {error}").format(error=e))
             return
         self.gen += 1
         job = DesignJob(self.gen, spec)
         job.signals.done.connect(self._done)
         job.signals.failed.connect(self._failed)
-        self.statusBar().showMessage("Matching standard values…" if spec.std_series != "Ideal" else "Computing…")
+        matching = any(series != "Ideal" for series in std_selection(spec)[:2])
+        self.statusBar().showMessage(self.tr("Matching standard values…") if matching
+                                     else self.tr("Computing…"))
+        self._designing = True
+        self._update_buttons()
         self.pool.start(job)
 
     def _failed(self, gen, msg):
         """Show a design error, unless a newer request has been made since."""
         if gen != self.gen:
             return
-        self.statusBar().showMessage(f"Cannot design: {msg.splitlines()[0]}")
-        self.info.setText(f"<span style='color:#c0392b'>{msg.splitlines()[0]}</span>")
+        self._designing = False
+        self._update_buttons()
+        first = msg.splitlines()[0]
+        self.statusBar().showMessage(self.tr("Cannot design: {error}").format(error=first))
+        self.info.setText(f"<span style='color:#c0392b'>{first}</span>")
 
-    def _done(self, gen, res):
-        """Show a finished design: schematic, element list, summary, plots."""
-        if gen != self.gen:
-            return  # a newer request is on its way
-        self.result = res
+    def _show_circuit(self, res):
+        """Schematic and element values for one circuit (without touching the plots)."""
         lad = res.ladder
+        title = title_for(res.spec, res.info)
+        if title:
+            lad.title = title          # keep the title in the current UI language
         self.schematic.set_ladder(lad)
-        self.mc_tab.clear()          # a spread belongs to the design it was computed for
         txt = lad.title + "\n\n" + lad.table()
         if res.ideal_ladder is not None:
-            txt += "\n\nIdeal (unrounded) values:\n" + res.ideal_ladder.table()
+            txt += "\n\n" + self.tr("Ideal (unrounded) values:") + "\n" + res.ideal_ladder.table()
         self.elements.setPlainText(txt)
-        # info
+
+    def _forward_summary(self, res):
+        """The forward-design parameter summary as HTML."""
         inf = res.info
+
         def fl(v):
-            return " / ".join(eng(x, "Hz") for x in v) if isinstance(v, (tuple, list)) else eng(v, "Hz")
+            if v is None:
+                return ""
+            if isinstance(v, (tuple, list)):
+                return " / ".join(eng(x, "Hz") for x in v)
+            return eng(v, "Hz")
+
         st = res.ladder.single_terminated
-        rows = [f"Output: <b>{st}</b> (singly terminated; S21 = voltage transfer into the open end)"
-                if st == "open" else
-                f"Output: <b>{st}</b> (singly terminated; S21 = current into the short)"
-                if st == "short" else f"Output R: <b>{inf['r_load']:.6g} Ω</b>"]
+        if st == "open":
+            rows = [self.tr("Output: <b>open</b> (singly terminated; S21 = voltage transfer into the open end)")]
+        elif st == "short":
+            rows = [self.tr("Output: <b>short</b> (singly terminated; S21 = current into the short)")]
+        else:
+            rows = [self.tr("Output R: <b>{resistance:.6g} Ω</b>").format(resistance=inf["r_load"])]
         if "edges" in inf:
-            rows.append(f"Band edges ({inf['aa_db']:.4g} dB): <b>{fl(inf['edges'])}</b>")
+            rows.append(self.tr("Band edges ({aa_db:.4g} dB): <b>{edges}</b>").format(
+                aa_db=inf["aa_db"], edges=fl(inf["edges"])))
             act = inf.get("edges_actual")
             if act and any(abs(a / e - 1) > 1e-5 for a, e in zip(act, inf["edges"])):
-                rows.append(f"<span style='color:#c0392b'>Actual edges: <b>{fl(act)}</b></span>")
+                rows.append(self.tr("<span style='color:#c0392b'>Actual edges: <b>{edges}</b></span>").format(
+                    edges=fl(act)))
         if "skirts" in inf:
             f_lo, a_lo, f_hi, a_hi = inf["skirts"]
-            rows.append(f"Skirts: <b>{a_lo:.1f} dB</b> at {eng(f_lo, 'Hz')}, <b>{a_hi:.1f} dB</b> at {eng(f_hi, 'Hz')}")
+            rows.append(self.tr("Skirts: <b>{a_lo:.1f} dB</b> at {f_lo}, <b>{a_hi:.1f} dB</b> at {f_hi}").format(
+                a_lo=a_lo, f_lo=eng(f_lo, "Hz"), a_hi=a_hi, f_hi=eng(f_hi, "Hz")))
         if "f3db" in inf:
-            rows.append(f"3 dB frequenc{'ies' if isinstance(inf['f3db'], tuple) else 'y'}: <b>{fl(inf['f3db'])}</b>")
+            if isinstance(inf["f3db"], (tuple, list)):
+                rows.append(self.tr("3 dB frequencies: <b>{values}</b>").format(values=fl(inf["f3db"])))
+            else:
+                rows.append(self.tr("3 dB frequency: <b>{value}</b>").format(value=fl(inf["f3db"])))
         if "fs" in inf:
-            rows.append(f"Stopband: Amin <b>{inf['amin_db']:.3f} dB</b> at <b>{fl(inf['fs'])}</b>")
+            rows.append(self.tr("Stopband: Amin <b>{amin:.3f} dB</b> at <b>{frequency}</b>").format(
+                amin=inf["amin_db"], frequency=fl(inf["fs"])))
         if "resonator" in inf:
             self.e_res.auto_hint = inf["resonator"]   # arrows start from the value in use
             self.e_res.limits = inf.get("resonator_range")  # arrows stop at the range ends
             ru = resonator_unit(res.spec.subtype)
             u = {"L": "H", "C": "F", "Z": "Ω"}[ru]
-            what = {"L": "Resonator L", "C": "Resonator C", "Z": "Line Z0"}[ru]
+            if ru == "L":
+                what = self.tr("Resonator L")
+            elif ru == "C":
+                what = self.tr("Resonator C")
+            else:
+                what = self.tr("Line Z0")
             lo_r, hi_r = inf.get("resonator_range", (inf["resonator_limit"],) * 2)
-            rows.append(f"{what}: <b>{eng(inf['resonator'], u)}</b> "
-                        f"(usable {eng(lo_r, u)} … {eng(hi_r, u)})")
+            rows.append(self.tr("{what}: <b>{value}</b> (usable {low} … {high})").format(
+                what=what, value=eng(inf["resonator"], u), low=eng(lo_r, u), high=eng(hi_r, u)))
         if "mask_margin_db" in inf:
             m = inf["mask_margin_db"]
             colour = "" if m >= -0.01 else " style='color:#c0392b'"
-            rows.append(f"<span{colour}>Mask margin: <b>{m:+.2f} dB</b></span>")
+            rows.append(f"<span{colour}>" + self.tr("Mask margin: <b>{margin:+.2f} dB</b>").format(margin=m) + "</span>")
         if inf.get("zeros"):
-            rows.append("Transmission zeros: " + ", ".join(eng(z, "Hz") for z in inf["zeros"]))
+            rows.append(self.tr("Transmission zeros: {zeros}").format(
+                zeros=", ".join(eng(z, "Hz") for z in inf["zeros"])))
         if "std" in inf:
             st = inf["std"]
-            rows.append(f"Standard values {st['series']} ({st['method']}): passband within "
-                        f"<b>{st['pass_dev_db']:.3f} dB</b> of ideal"
-                        + (f", stopband short by <b>{st['stop_short_db']:.2f} dB</b>" if st['stop_short_db'] > 0.01 else ""))
+            series = st.get("label") or series_label(st["series"])
+            if all(k in st for k in ("series_l", "series_c", "tol_l", "tol_c")):
+                series = std_label(st["series_l"], st["series_c"], st["tol_l"], st["tol_c"])
+            row = self.tr("Standard values {series} ({method}): passband within "
+                          "<b>{pass_dev:.3f} dB</b> of ideal").format(
+                series=series, method=st["method"], pass_dev=st["pass_dev_db"])
+            if st["stop_short_db"] > 0.01:
+                row += self.tr(", stopband short by <b>{stop_short:.2f} dB</b>").format(
+                    stop_short=st["stop_short_db"])
+            rows.append(row)
         rows += [f"<span style='color:#c0392b'>{w}</span>" for w in res.warnings]
-        self.info.setText("<br>".join(rows))
-        self.statusBar().showMessage(f"{lad.title} — designed in {res.seconds * 1000:.0f} ms")
-        self._replot()
+        return "<br>".join(rows)
+
+    def _modified_message(self):
+        return self.tr("Schematic values modified — click Reverse Verification to update "
+                       "the response and parameters.")
+
+    def _modified_note(self):
+        return "<span style='color:#c0392b'>" + self._modified_message() + "</span>"
+
+    def _display_result(self, res, mode, report=None):
+        """Show a DesignResult in the given state (forward, modified or reverse)."""
+        self.result = res
+        self._result_mode = mode
+        self._reverse_report = report if mode in ("forward", "reverse") else None
+        self._show_circuit(res)
+        self.mc_tab.clear()
+        if mode == "forward":
+            self.info.setText(self._forward_summary(res))
+        elif mode == "reverse":
+            self.info.setText(self._reverse_summary(res, report))
+        elif mode == "modified":
+            self.info.setText(self._modified_note())
+        else:
+            self.info.clear()
+        if mode in ("forward", "reverse"):
+            self._replot()
+        self._update_buttons()
+
+    def _clear_result_display(self):
+        """Forget the circuit on screen (after loading specs without a saved circuit)."""
+        self.result = None
+        self._result_mode = None
+        self._reverse_report = None
+        self._resp_cache = None
+        if hasattr(self, "schematic"):
+            self.schematic.set_ladder(None)
+            self.elements.clear()
+            self.info.clear()
+            self.mc_tab.clear()
+            for curve in (self.c_s21, self.c_ideal, self.c_s11, self.c_gd, self.c_mask,
+                          self.c_step, self.c_imp):
+                curve.setData([], [])
+            self.cur_resp.hide()
+            self.cur_gd.hide()
+            self.smith.set_data([], [], 50.0)
+            for lab in self.mark_labels:
+                self.plot_resp.removeItem(lab)
+            self.mark_labels = []
+            self.mark_dots.setData([])
+            self.mark_box.setVisible(False)
+        self._update_buttons()
+
+    def _done(self, gen, res):
+        """Show a finished forward design: schematic, element list, summary, plots."""
+        if gen != self.gen:
+            return  # a newer request is on its way
+        self._designing = False
+        self._display_result(res, "forward")
+        self.statusBar().showMessage(self.tr("{title} — designed in {seconds:.0f} ms").format(
+            title=res.ladder.title, seconds=res.seconds * 1000))
+
+    def _edit_branch(self, index):
+        """Double-click on the schematic: edit a branch's L/C/TEM values in place."""
+        res = self.result
+        if res is None or not (0 <= index < len(res.ladder.branches)):
+            return
+        names = res.ladder.designators()[index]
+        dlg = BranchEditDialog(self, res.ladder.branches[index], names)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        branch = res.ladder.branches[index]
+        for attr, value in dlg.values.items():
+            setattr(branch, attr, float(value))
+        # The schematic is the new source of truth, but the curves and measured
+        # parameters stay as they were until Reverse Verification is pressed.
+        self._result_mode = "modified"
+        self._reverse_report = None
+        self._show_circuit(res)
+        self.mc_tab.clear()
+        self.statusBar().showMessage(self._modified_message())
+        self._update_buttons()
+
+    def _reverse_summary(self, res, report):
+        """Measured parameters from the schematic values, as HTML."""
+        if report is None:
+            return self._modified_note()
+
+        def fl(v):
+            if v is None:
+                return "—"
+            if isinstance(v, (tuple, list)):
+                return " / ".join(eng(x, "Hz") for x in v) if v else "—"
+            return eng(v, "Hz")
+
+        rows = [self.tr("<b>Reverse verification</b> (schematic values; no E-series matching)")]
+        info = res.info or {}
+        if info.get("reverse_approx_uncertain"):
+            rows.append("<span style='color:#c0392b'>" + self.tr(
+                "Approximation could not be determined reliably; the current selection was kept.") + "</span>")
+        elif info.get("reverse_approx_changed"):
+            rows.append(self.tr("Approximation updated by matching the measured response."))
+        if info.get("reverse_spec_updated"):
+            if res.ladder.q_l or res.ladder.q_c:
+                rows.append(self.tr(
+                    "Specification fields updated from the lossless element values; component Q remains a simulation setting."))
+            else:
+                rows.append(self.tr("Specification fields updated from the current circuit."))
+        elif info.get("reverse_spec_updated") is False:
+            rows.append("<span style='color:#c0392b'>" + self.tr(
+                "Specification fields were not updated.") + "</span>")
+        rows.append(self.tr("Band edges ({aa_db:.4g} dB): <b>{edges}</b>").format(
+            aa_db=report.aa_db, edges=fl(report.edges)))
+        if report.f3db:
+            if isinstance(report.f3db, (tuple, list)) and len(report.f3db) > 1:
+                rows.append(self.tr("3 dB frequencies: <b>{values}</b>").format(values=fl(report.f3db)))
+            else:
+                rows.append(self.tr("3 dB frequency: <b>{value}</b>").format(value=fl(report.f3db)))
+        if report.center is not None:
+            rows.append(self.tr("Center frequency: <b>{value}</b>").format(value=eng(report.center, "Hz")))
+        if report.bandwidth is not None:
+            rows.append(self.tr("Bandwidth: <b>{value}</b>").format(value=eng(report.bandwidth, "Hz")))
+        if report.passband_variation_db is not None:
+            rows.append(self.tr("Passband variation: <b>{value:.3f} dB</b>").format(
+                value=report.passband_variation_db))
+        if report.return_loss_db is not None:
+            rows.append(self.tr("Worst passband return loss: <b>{value:.2f} dB</b>").format(
+                value=report.return_loss_db))
+        if report.stop_freqs and report.stop_atten_db:
+            for f, a in zip(report.stop_freqs, report.stop_atten_db):
+                rows.append(self.tr("Stopband attenuation: <b>{atten:.2f} dB</b> at {frequency}").format(
+                    atten=a, frequency=eng(f, "Hz")))
+        return "<br>".join(rows)
+
+    def _measure_report(self, lad, spec, info, aa_db=None, target_edges=None):
+        """Run reverse analysis with the target hints carried by a design result.
+
+        The hints only seed the search windows; all reported values come from the
+        supplied ladder.  ``target_edges`` can be overridden when searching for a
+        stopband edge at a high attenuation level, where the passband-edge hints
+        would be too far away.
+        """
+        inf = info or {}
+        if target_edges is None:
+            if spec.ftype in ("Bandpass", "Bandstop") and inf.get("edges") is not None:
+                target_edges = tuple(float(x) for x in inf["edges"])
+            elif spec.ftype in ("Lowpass", "Highpass"):
+                target_edges = (float(spec.fc),)
+            else:
+                target_edges = None
+        else:
+            target_edges = tuple(float(x) for x in target_edges)
+        f3 = inf.get("f3db")
+        if f3 is None:
+            target_f3db = None
+        elif isinstance(f3, (tuple, list)):
+            target_f3db = tuple(float(x) for x in f3)
+        else:
+            target_f3db = (float(f3),)
+        fs = inf.get("fs")
+        if fs is None:
+            target_fs = None
+        elif isinstance(fs, (tuple, list)):
+            target_fs = tuple(float(x) for x in fs)
+        else:
+            target_fs = (float(fs),)
+        return reverse_analysis.verify(
+            lad, spec, aa_db=inf.get("aa_db") if aa_db is None else float(aa_db),
+            target_edges=target_edges, target_f3db=target_f3db, target_fs=target_fs,
+            arithmetic=bool(inf.get("arithmetic", False)))
+
+    @staticmethod
+    def _shape_parts(shape):
+        single = shape.endswith(SINGLE)
+        base = shape[:-len(SINGLE)] if single else shape
+        return base, single
+
+    def _approximation_candidates(self, spec):
+        """All-pole approximations selectable for the current topology/termination."""
+        base, single = self._shape_parts(spec.shape)
+        if base == "Elliptic":
+            return base, single, [base]
+        names = ("Butterworth", "Chebyshev", "Bessel")
+        if single:
+            names = tuple(n for n in names if n in SINGLE_OK)
+        available = []
+        for name in names:
+            full = name + (SINGLE if single else "")
+            if spec.subtype in subtypes(spec.ftype, full):
+                available.append(name)
+        if base not in available:
+            available = [base]
+        return base, single, available
+
+    def _sync_structural_from_circuit(self, spec, approximation):
+        """Restore structure controls from the current circuit before backfilling.
+
+        Response type, circuit, order, termination, even type, resonator, TEM
+        length, edge/end options and elliptic stopband mode describe the circuit
+        itself, so the inferred specification must be based on them.  Component
+        Q, E-series/tolerance and the order-estimate helper are left as the user
+        currently set them.
+        """
+        base, single = self._shape_parts(spec.shape)
+        self.select(ftype=spec.ftype, approximation=approximation, single=single,
+                    circuit=spec.subtype)
+        self.s_order.setValue(int(spec.order))
+        idx = self.c_even.findData(spec.even_type)
+        if idx >= 0:
+            self.c_even.setCurrentIndex(idx)
+        idx = self.c_espec.findData(spec.elliptic_spec)
+        if idx >= 0:
+            self.c_espec.setCurrentIndex(idx)
+        self.e_theta.setValue(float(spec.tem_theta_deg))
+        self.chk_edges.setChecked(bool(spec.edge_correct))
+        self.chk_coils.setChecked(bool(spec.end_coils))
+        self._sync_visibility()
+        self.e_res.setText("" if spec.resonator is None else
+                           f"{spec.resonator / self.e_res.unit_mult:.6g}")
+        self.e_amin.setValue(float(spec.amin_db))
+        self.e_fs.setText(f"{spec.fs / 1e6:.6g}")
+        if spec.elliptic_spec == "Mask":
+            mask = spec.mask
+            self.e_mask.setText(format_mask(mask) if mask else "")
+
+    def _infer_spec_values(self, res, lad0, rep0):
+        """Work out the updated approximation and measurable specification values.
+
+        Raises when the response cannot supply a reference measurement; the caller
+        then leaves every target field untouched.
+        """
+        info = res.info or {}
+        spec = res.spec
+        base, single, candidates = self._approximation_candidates(spec)
+        match = None
+        chosen = base
+        approx_uncertain = False
+        approx_changed = False
+        if base != "Elliptic" and len(candidates) > 1:
+            match = approx_identify.match_approximation(
+                lad0, spec, rep0, candidates=candidates, current=base)
+            chosen = match.chosen
+            approx_uncertain = bool(match.uncertain)
+            approx_changed = bool(match.changed)
+        elif base != "Elliptic" and base not in candidates:
+            approx_uncertain = True
+
+        ripple = None
+        if chosen in ("Butterworth", "Bessel"):
+            ref_aa = reverse_analysis.BUTTER_3DB
+            ref_rep = self._measure_report(lad0, spec, info, aa_db=ref_aa)
+        elif chosen in ("Chebyshev", "Elliptic"):
+            ripple = approx_identify.measure_passband_ripple(lad0, rep0, spec.ftype)
+            if ripple is None and chosen == base:
+                ripple = float(spec.ripple_db)
+            if ripple is None or not (0.0001 <= ripple <= 3.0):
+                raise ValueError("no measurable passband ripple")
+            ref_aa = float(ripple)
+            ref_rep = self._measure_report(lad0, spec, info, aa_db=ref_aa)
+        else:
+            raise ValueError("unsupported approximation")
+        if ref_rep is None or ref_rep.edges is None:
+            raise ValueError("no reference band edges")
+
+        edges = tuple(float(x) for x in ref_rep.edges)
+        if spec.ftype in ("Lowpass", "Highpass"):
+            if not edges:
+                raise ValueError("no cutoff edge")
+            fc = edges[0]
+            bw = None
+        else:
+            if len(edges) < 2:
+                raise ValueError("no pair of band edges")
+            lo, hi = edges[0], edges[1]
+            if not (hi > lo > 0):
+                raise ValueError("invalid band edges")
+            bw = hi - lo
+            fc = 0.5 * (lo + hi) if info.get("arithmetic") else math.sqrt(lo * hi)
+            if not (fc > 0 and bw > 0):
+                raise ValueError("invalid center/bandwidth")
+
+        r_source = float(res.ladder.r_source)
+        if not (math.isfinite(r_source) and r_source > 0):
+            raise ValueError("invalid source resistance")
+
+        elliptic_mode = spec.elliptic_spec
+        new_amin = None
+        new_fs = None
+        fs_hints = None
+        if chosen == "Elliptic":
+            if elliptic_mode == "Amin":
+                values = ref_rep.stop_atten_db or ()
+                if values:
+                    new_amin = min(float(value) for value in values)
+                    if not (math.isfinite(new_amin) and 1.0 <= new_amin <= 200.0):
+                        new_amin = None
+            elif elliptic_mode == "Fs":
+                target_amin = info.get("amin_db")
+                old_fs = info.get("fs")
+                if target_amin is not None and old_fs is not None:
+                    if isinstance(old_fs, (tuple, list)):
+                        hint = tuple(float(x) for x in old_fs)
+                    else:
+                        hint = (float(old_fs),)
+                    try:
+                        fs_rep = self._measure_report(lad0, spec, info, aa_db=target_amin,
+                                                      target_edges=hint)
+                    except Exception:
+                        fs_rep = None
+                    if fs_rep is not None and fs_rep.edges is not None:
+                        found = tuple(float(x) for x in fs_rep.edges)
+                        if spec.ftype in ("Lowpass", "Highpass"):
+                            if found:
+                                new_fs, fs_hints = found[0], found
+                        elif spec.ftype == "Bandpass":
+                            if len(found) >= 2:
+                                new_fs, fs_hints = found[-1], found
+                        elif found:
+                            new_fs, fs_hints = found[0], found
+
+        return {
+            "chosen": chosen,
+            "single": single,
+            "approx_uncertain": approx_uncertain,
+            "approx_changed": approx_changed,
+            "ref_aa": float(ref_aa),
+            "ripple": ripple,
+            "fc": float(fc),
+            "bw": None if bw is None else float(bw),
+            "r_source": r_source,
+            "ref_report": ref_rep,
+            "elliptic_mode": elliptic_mode,
+            "new_amin": new_amin,
+            "new_fs": None if new_fs is None else float(new_fs),
+            "fs_hints": fs_hints,
+        }
+
+    def _update_inferred_targets(self, info, new_spec, values):
+        """Keep the search hints consistent with the newly inferred target spec."""
+        ref_rep = values["ref_report"]
+        ftype = new_spec.ftype
+        info["aa_db"] = values["ref_aa"]
+        if ftype in ("Bandpass", "Bandstop"):
+            if ref_rep.edges is not None:
+                info["edges"] = tuple(float(x) for x in ref_rep.edges)
+        else:
+            info.pop("edges", None)
+        if ref_rep.f3db is not None:
+            if ftype in ("Bandpass", "Bandstop"):
+                info["f3db"] = tuple(float(x) for x in ref_rep.f3db)
+            else:
+                info["f3db"] = float(ref_rep.f3db[0])
+        if values["chosen"] == "Elliptic":
+            if new_spec.elliptic_spec == "Amin" and values["new_amin"] is not None:
+                info["amin_db"] = float(new_spec.amin_db)
+            elif new_spec.elliptic_spec == "Fs" and values["new_fs"] is not None:
+                hints = values["fs_hints"] or (new_spec.fs,)
+                if ftype in ("Bandpass", "Bandstop"):
+                    info["fs"] = tuple(float(x) for x in hints)
+                else:
+                    info["fs"] = float(new_spec.fs)
+        else:
+            info.pop("fs", None)
+            info.pop("amin_db", None)
+
+    def _apply_inferred_spec(self, res, values):
+        """Write the inferred values into the controls and the result baseline."""
+        info = res.info
+        old_spec = res.spec
+        self._sync_structural_from_circuit(old_spec, values["chosen"])
+        self.e_rs.setText(f"{values['r_source']:.6g}")
+        self.e_fc.setText(f"{values['fc'] / 1e6:.6g}")
+        if values["bw"] is not None:
+            self.e_bw.setText(f"{values['bw'] / 1e6:.6g}")
+        if values["chosen"] in ("Chebyshev", "Elliptic") and values["ripple"] is not None:
+            self.e_ripple.setValue(float(values["ripple"]))
+        self.e_aa.setText("")
+        if values["chosen"] == "Elliptic":
+            if values["elliptic_mode"] == "Amin" and values["new_amin"] is not None:
+                self.e_amin.setValue(float(values["new_amin"]))
+            elif values["elliptic_mode"] == "Fs" and values["new_fs"] is not None:
+                self.e_fs.setText(f"{values['new_fs'] / 1e6:.6g}")
+        new_spec = self.spec()
+        res.spec = new_spec
+        self._update_inferred_targets(info, new_spec, values)
+        info["reverse_spec_updated"] = True
+        info["reverse_approx_uncertain"] = bool(values["approx_uncertain"])
+        info["reverse_approx_changed"] = bool(values["approx_changed"])
+        try:
+            return self._measure_report(res.ladder, new_spec, info, aa_db=values["ref_aa"])
+        except Exception:
+            return values["ref_report"]
+
+    def _infer_and_apply_spec(self, res, lad0, rep0):
+        """Backfill the target fields; return the report to show, or None on failure."""
+        info = res.info
+        try:
+            values = self._infer_spec_values(res, lad0, rep0)
+        except Exception:
+            info["reverse_spec_updated"] = False
+            info["reverse_approx_uncertain"] = False
+            info["reverse_approx_changed"] = False
+            return None
+        try:
+            return self._apply_inferred_spec(res, values)
+        except Exception:
+            info["reverse_spec_updated"] = False
+            info["reverse_approx_uncertain"] = False
+            info["reverse_approx_changed"] = False
+            return None
+
+    def reverse_verify(self, *_):
+        """The Reverse Verification button: measure the current schematic values."""
+        res = self.result
+        if res is None:
+            return
+        try:
+            q_l = parse_value(self.e_ql.text())
+            q_c = parse_value(self.e_qc.text())
+            q_l = None if q_l in (None, 0) else q_l
+            q_c = None if q_c in (None, 0) else q_c
+            res.ladder.q_l, res.ladder.q_c = q_l, q_c
+            if res.info is None:
+                res.info = {}
+            inf = res.info
+            spec = res.spec
+            # Report with the current Q for the fallback path; the target fields
+            # are inferred separately from the lossless copy below.
+            report = self._measure_report(res.ladder, spec, inf)
+        except Exception as e:
+            msg = (str(e) or e.__class__.__name__).splitlines()[0]
+            self.statusBar().showMessage(self.tr("Cannot verify: {error}").format(error=msg))
+            self.info.setText(f"<span style='color:#c0392b'>{msg}</span>")
+            return
+
+        final_report = None
+        try:
+            lad0 = replace(res.ladder, q_l=None, q_c=None)
+            rep0 = self._measure_report(lad0, spec, inf)
+            final_report = self._infer_and_apply_spec(res, lad0, rep0)
+        except Exception:
+            final_report = None
+        if final_report is None:
+            inf["reverse_spec_updated"] = False
+            inf["reverse_approx_uncertain"] = False
+            inf["reverse_approx_changed"] = False
+            final_report = report
+
+        self._result_mode = "reverse"
+        self._reverse_report = final_report
+        self._display_result(res, "reverse", final_report)
+        self.statusBar().showMessage(self.tr("Reverse verification complete"))
+        scroll = getattr(self, "left_scroll", None)
+        if scroll is not None:
+            scroll.ensureWidgetVisible(self.info)
 
     def _freqs(self):
         """Frequency sweep: the range from View -> Plot range, or an automatic one."""
@@ -954,7 +1691,7 @@ class FilterWindow(QMainWindow):
 
     def _replot(self, *_):
         """Recompute and draw the response curves for the current design."""
-        if self.result is None:
+        if self.result is None or self._result_mode == "modified":
             return
         f = self._freqs()
         r = self.result.ladder.response(f)
@@ -1000,13 +1737,14 @@ class FilterWindow(QMainWindow):
         s21, s11 = r["s21_db"][i], r["s11_db"][i]
         if cur is self.cur_gd:
             gd = r["gd"][i] * 1e9
-            cur.show(f[i], f"{eng(f[i], 'Hz')}\nDelay {gd:.4g} ns\nS21 {s21:.3f} dB", [(gd, C_S21)])
+            delay = self.tr("Delay")
+            cur.show(f[i], f"{eng(f[i], 'Hz')}\n{delay} {gd:.4g} ns\nS21 {s21:.3f} dB", [(gd, C_S21)])
             return
         self.smith.mark(i)
         lines = [eng(f[i], "Hz"), f"S21 {s21:.3f} dB", f"S11 {s11:.2f} dB"]
         points = [(s21, C_S21), (s11, C_S11)]
         if ideal is not None:
-            lines.append(f"ideal {ideal[i]:.3f} dB")
+            lines.append(self.tr("ideal {value:.3f} dB").format(value=ideal[i]))
             points.append((ideal[i], C_IDEAL))
         cur.show(f[i], "\n".join(lines), points)
 
@@ -1074,7 +1812,7 @@ class FilterWindow(QMainWindow):
         self.mark_dots.setData(spots=spots)
         fg = pg.mkColor(self._fg).name()
         cell = "style='padding:0px 10px 0px 0px'"
-        rows = [f"<tr><th {cell}></th><th {cell} align=left>Frequency</th>"
+        rows = [f"<tr><th {cell}></th><th {cell} align=left>{self.tr('Frequency')}</th>"
                 f"<th {cell} align=right style='color:{C_S21}'>S21</th>"
                 f"<th {cell} align=right style='color:{C_S11}'>S11</th></tr>"]
         for k, (f, a, b) in enumerate(zip(fm, d21, d11), 1):
@@ -1087,7 +1825,8 @@ class FilterWindow(QMainWindow):
     # ------------------------------------------------------------------ time domain
     def _update_time(self):
         """Step and impulse response; computed only while the Time domain tab is shown."""
-        if self.result is None or self.tabs.currentWidget() is not self.plot_td:
+        if (self.result is None or self._result_mode == "modified"
+                or self.tabs.currentWidget() is not self.plot_td):
             return
         f_max, t_end = timedomain.auto_window(self.result.spec, self.result.info)
         tr = timedomain.time_response(self.result.ladder, f_max)
@@ -1100,21 +1839,36 @@ class FilterWindow(QMainWindow):
 
     # ------------------------------------------------------------------ design files
     def view_state(self) -> dict:
-        """Window settings stored in a design file next to the specification."""
-        return {"order_estimate": [self.e_est_a.text(), self.e_est_f.text()],
-                "plot_range": {"auto": self.chk_auto.isChecked(), "start": self.e_f1.text(),
-                               "stop": self.e_f2.text(), "points": self.s_pts.value()},
-                "markers": list(self.markers), "monte_carlo": self.mc_tab.settings()}
+        """Window settings and the restored circuit, stored in a design file."""
+        state = {"order_estimate": [self.e_est_a.text(), self.e_est_f.text()],
+                 "plot_range": {"auto": self.chk_auto.isChecked(), "start": self.e_f1.text(),
+                                "stop": self.e_f2.text(), "points": self.s_pts.value()},
+                 "markers": list(self.markers), "monte_carlo": self.mc_tab.settings()}
+        if self.result is not None:
+            blob = {"mode": self._result_mode or "forward", "data": project.result_to_dict(self.result)}
+            if self._reverse_report is not None:
+                blob["reverse"] = project.json_safe(asdict(self._reverse_report))
+            state["result"] = blob
+        return state
 
     def apply_spec(self, spec: FilterSpec, view: dict | None = None):
-        """Set every input from a FilterSpec (and window settings), then redesign."""
+        """Set every input from a FilterSpec (and window settings).
+
+        If the view carries a saved circuit it is restored without running Forward
+        Design; otherwise the schematic is left empty until Forward Design is pressed.
+        """
+        view = view or {}
+        saved = view.get("result")
+        self.gen += 1                    # ignore a design job that may still be running
+        self.timer.stop()
+        self._designing = False
         spec = replace(spec, subtype=canonical_subtype(spec.ftype, spec.subtype))
         base, single = (spec.shape[:-len(SINGLE)], True) if spec.shape.endswith(SINGLE) else (spec.shape, False)
         self.select(ftype=spec.ftype, approximation=base, single=single)
         if spec.subtype in self.sub_names:
             self.c_circuit.setCurrentIndex(self.sub_names.index(spec.subtype))
-        self.c_espec.setCurrentIndex(ELLIPTIC_BY.index(spec.elliptic_spec) if spec.elliptic_spec in ELLIPTIC_BY else 0)
-        self.c_even.setCurrentIndex(1 if spec.even_type == "B" else 0)
+        self.c_espec.setCurrentIndex(max(0, self.c_espec.findData(spec.elliptic_spec)))
+        self.c_even.setCurrentIndex(max(0, self.c_even.findData(spec.even_type)))
         self._sync_visibility()
         self.e_rs.setText(f"{spec.r_source:.6g}")
         self.e_fc.setText(f"{spec.fc / 1e6:.6g}")
@@ -1131,10 +1885,20 @@ class FilterWindow(QMainWindow):
         self.chk_coils.setChecked(spec.end_coils)
         self.e_ql.setText("" if spec.q_l is None else f"{spec.q_l:g}")
         self.e_qc.setText("" if spec.q_c is None else f"{spec.q_c:g}")
-        self.c_std.setCurrentText(spec.std_series)
+        series_l, series_c, tol_l, tol_c = std_selection(spec)
+        for combo, value in ((self.c_std_l, series_l), (self.c_std_c, series_c)):
+            i = combo.findData(value)
+            if i >= 0:
+                combo.setCurrentIndex(i)
+        for combo, value in ((self.c_tol_l, tol_l), (self.c_tol_c, tol_c)):
+            i = combo.findData(value)
+            if i < 0:
+                combo.addItem(f"{value:g}%", float(value))
+                i = combo.count() - 1
+            combo.setCurrentIndex(i)
         self.chk_retune.setChecked(spec.std_retune)
+        self._sync_mc_tolerances()
         self.e_res.setText("" if spec.resonator is None else f"{spec.resonator / self.e_res.unit_mult:.6g}")
-        view = view or {}
         est = view.get("order_estimate")
         if est and len(est) == 2:
             self.e_est_a.setText(est[0])
@@ -1149,16 +1913,35 @@ class FilterWindow(QMainWindow):
         if "monte_carlo" in view:
             self.mc_tab.apply_settings(view["monte_carlo"])
         self._sync_visibility()
-        self.schedule()
+        self._clear_result_display()
+        if saved:
+            try:
+                res = project.result_from_dict(saved.get("data", {}))
+                mode = saved.get("mode", "forward")
+                if mode not in ("forward", "modified", "reverse"):
+                    mode = "modified"
+                report = None
+                if saved.get("reverse"):
+                    report = reverse_analysis.ReverseReport(**project.json_restore(saved["reverse"]))
+                if mode == "reverse" and report is None:
+                    mode = "forward"
+                self._display_result(res, mode, report)
+            except Exception:
+                # A damaged or future circuit block is not fatal: the spec still loads.
+                self._clear_result_display()
+        self.input_changed()
+        self._update_buttons()
 
     def _set_path(self, path):
         """Remember the design file and show its name in the title bar."""
         self.path = path
         name = Path(path).name if path else None
-        self.setWindowTitle(f"{name} — VektorFIL" if name else "VektorFIL — L-C filter synthesis")
+        self.setWindowTitle(self.tr("{name} — VektorFIL").format(name=name) if name
+                            else self.tr("VektorFIL — L-C filter synthesis"))
 
     def open_design(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Open design", "", "VektorFIL design (*.vfil)")
+        path, _ = QFileDialog.getOpenFileName(
+            self, self.tr("Open design"), "", self.tr("VektorFIL design (*.vfil)"))
         if path:
             self.load_design(path)
 
@@ -1167,7 +1950,8 @@ class FilterWindow(QMainWindow):
         try:
             spec, view = project.load(path)
         except Exception as e:
-            QMessageBox.warning(self, "Open design", f"Cannot read {path}:\n{e}")
+            QMessageBox.warning(self, self.tr("Open design"),
+                                self.tr("Cannot read {path}:\n{error}").format(path=path, error=e))
             return
         self.apply_spec(spec, view)
         if remember:
@@ -1183,7 +1967,8 @@ class FilterWindow(QMainWindow):
         """Ask for a file name and save the design there."""
         sp = self.result.spec if self.result else None
         name = (f"{sp.shape.split(',')[0]}_{sp.ftype}_{sp.order}".lower() if sp else "design") + project.SUFFIX
-        path, _ = QFileDialog.getSaveFileName(self, "Save design", name, "VektorFIL design (*.vfil)")
+        path, _ = QFileDialog.getSaveFileName(
+            self, self.tr("Save design"), name, self.tr("VektorFIL design (*.vfil)"))
         if path:
             self._write_design(path)
             self._set_path(path)
@@ -1192,9 +1977,9 @@ class FilterWindow(QMainWindow):
         try:
             project.save(path, self.spec(), self.view_state())
         except Exception as e:
-            QMessageBox.warning(self, "Save design", str(e))
+            QMessageBox.warning(self, self.tr("Save design"), str(e))
             return
-        self.statusBar().showMessage(f"Saved {path}")
+        self.statusBar().showMessage(self.tr("Saved {path}").format(path=path))
 
     def closeEvent(self, ev):
         """Remember the current design for the next start."""
@@ -1222,19 +2007,21 @@ class FilterWindow(QMainWindow):
         if self.result is None:
             return
         from vektorfil.gui.report import write_report
-        path, _ = QFileDialog.getSaveFileName(self, "Export report", "filter_report.pdf", "PDF (*.pdf)")
+        path, _ = QFileDialog.getSaveFileName(self, self.tr("Export report"), "filter_report.pdf",
+                                              self.tr("PDF (*.pdf)"))
         if not path:
             return
         write_report(path, self.result.ladder.title, self.info.text(),
                      [self._grab_response(), self.schematic.grab()], self.elements.toPlainText())
-        self.statusBar().showMessage(f"Saved {path}")
+        self.statusBar().showMessage(self.tr("Saved {path}").format(path=path))
 
     def save_picture(self):
         """File -> Save picture: the plots and the schematic as a PNG."""
-        path, _ = QFileDialog.getSaveFileName(self, "Save picture", "filter.png", "PNG (*.png)")
+        path, _ = QFileDialog.getSaveFileName(self, self.tr("Save picture"), "filter.png",
+                                              self.tr("PNG (*.png)"))
         if path:
             self.right_split.grab().save(path)
-            self.statusBar().showMessage(f"Saved {path}")
+            self.statusBar().showMessage(self.tr("Saved {path}").format(path=path))
 
     def open_coil(self):
         """Tools -> Air-core coil, with the inductors of the current design to choose from."""
@@ -1267,11 +2054,11 @@ class FilterWindow(QMainWindow):
             f1 = parse_value(self.e_f1.text(), 1e6)
             f2 = parse_value(self.e_f2.text(), 1e6)
             if f1 is None or f2 is None or not f2 > f1 >= 0:
-                raise ValueError("the plot range needs 0 <= Start < Stop (View -> Plot range)")
+                raise ValueError(self.tr("the plot range needs 0 <= Start < Stop (View -> Plot range)"))
         except ValueError as e:
-            QMessageBox.warning(self, "Export S2P", str(e))
+            QMessageBox.warning(self, self.tr("Export S2P"), str(e))
             return
-        z0, ok = QInputDialog.getDouble(self, "Export S2P", "Reference impedance (Ω)",
+        z0, ok = QInputDialog.getDouble(self, self.tr("Export S2P"), self.tr("Reference impedance (Ω)"),
                                         self.result.ladder.r_source, 0.001, 1e6, 3)
         if not ok:
             return
@@ -1281,28 +2068,34 @@ class FilterWindow(QMainWindow):
             f[0] = 1.0   # the lumped model is singular exactly at DC: use 1 Hz
         sp = self.result.spec
         name = f"{sp.shape}_{sp.ftype}_{sp.order}".lower() + ".s2p"
-        path, _ = QFileDialog.getSaveFileName(self, "Export S2P (Touchstone)", name, "Touchstone (*.s2p)")
+        path, _ = QFileDialog.getSaveFileName(self, self.tr("Export S2P (Touchstone)"), name,
+                                              self.tr("Touchstone (*.s2p)"))
         if not path:
             return
         lad = self.result.ladder
-        note = (f"Filter terminations: {lad.r_source:.6g} / {lad.r_load:.6g} ohm; "
-                f"S-parameters referenced to {z0:g} ohm at both ports")
+        note = self.tr("Filter terminations: {r_source:.6g} / {r_load:.6g} ohm; "
+                       "S-parameters referenced to {z0:g} ohm at both ports").format(
+            r_source=lad.r_source, r_load=lad.r_load, z0=z0)
         if lad.q_l or lad.q_c:
-            note += f"\nComponent Q: L {lad.q_l or 'lossless'}, C {lad.q_c or 'lossless'}"
+            note += "\n" + self.tr("Component Q: L {q_l}, C {q_c}").format(
+                q_l=lad.q_l if lad.q_l else self.tr("lossless"),
+                q_c=lad.q_c if lad.q_c else self.tr("lossless"))
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(lad.touchstone(f, z0, comment=note))
-        self.statusBar().showMessage(f"Saved {path} ({n} points, {eng(f[0], 'Hz')} to {eng(f[-1], 'Hz')})")
+        self.statusBar().showMessage(self.tr("Saved {path} ({points} points, {start} to {stop})").format(
+            path=path, points=n, start=eng(f[0], "Hz"), stop=eng(f[-1], "Hz")))
 
     def export_spice(self):
         """Ask for a file name and save the design as a SPICE netlist."""
         if self.result is None:
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Export SPICE netlist", "filter.cir", "SPICE (*.cir *.sp)")
+        path, _ = QFileDialog.getSaveFileName(self, self.tr("Export SPICE netlist"), "filter.cir",
+                                              self.tr("SPICE (*.cir *.sp)"))
         if not path:
             return
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(to_spice(self.result.ladder))
-        self.statusBar().showMessage(f"Saved {path}")
+        self.statusBar().showMessage(self.tr("Saved {path}").format(path=path))
 
 
 def to_spice(lad) -> str:
@@ -1338,9 +2131,11 @@ def to_spice(lad) -> str:
                 lines += [f"{ln} {node} 0 {b.L:.9g}", f"{cn} {node} 0 {b.C:.9g}"]
     st = lad.single_terminated
     if st == "open":     # singly terminated: a very large / very small resistor stands in
-        lines.append(f"RL {node} 0 1e12 ; output open (singly terminated)")
+        lines.append(f"RL {node} 0 1e12 ; " + QCoreApplication.translate(
+            "FilterWindow", "output open (singly terminated)"))
     elif st == "short":
-        lines.append(f"RL {node} 0 1e-6 ; output shorted (singly terminated)")
+        lines.append(f"RL {node} 0 1e-6 ; " + QCoreApplication.translate(
+            "FilterWindow", "output shorted (singly terminated)"))
     else:
         lines.append(f"RL {node} 0 {lad.r_load:.9g}")
     lines += [".end", ""]
@@ -1370,8 +2165,9 @@ def _install_crash_guard(window_ref):
             pass
         w = window_ref()
         if w is not None:
-            w.statusBar().showMessage(f"Internal error ({etype.__name__}: {value}) — details in "
-                                      f"vektorfil.log (Help → Show log folder)")
+            w.statusBar().showMessage(QCoreApplication.translate(
+                "FilterWindow", "Internal error ({type}: {value}) — details in vektorfil.log "
+                                "(Help → Show log folder)").format(type=etype.__name__, value=value))
     sys.excepthook = hook
 
 
@@ -1411,6 +2207,7 @@ def selftest() -> int:
     # exercise the GUI off-screen as well
     app = QApplication.instance() or QApplication(sys.argv)
     w = FilterWindow()
+    w.forward_design()               # forward design is manual now
     t0 = datetime.datetime.now()
     while w.result is None and (datetime.datetime.now() - t0).total_seconds() < 60:
         app.processEvents()
@@ -1430,12 +2227,14 @@ def selftest() -> int:
 
 def main():
     """Start the application and show the filter window (or run --selftest)."""
+    language = i18n.pop_language_argument(sys.argv)
     if "--selftest" in sys.argv:
         return selftest()
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName("VektorFIL")
     app.setApplicationVersion(__version__)
     app.setWindowIcon(app_icon())
+    i18n.install(app, language)
     w = FilterWindow()
     _install_crash_guard(weakref.ref(w))
     w.remember_last = True

@@ -1,5 +1,6 @@
 """Tests of the analysis tools (coil, Monte Carlo, time domain), the stepped stopband
 mask and design files."""
+import json
 import math
 
 import numpy as np
@@ -119,3 +120,36 @@ def test_design_file_round_trip(tmp_path):
     path.write_text('{"format": "something else"}', encoding="utf-8")
     with pytest.raises(ValueError):
         project.load(path)
+
+
+@pytest.mark.parametrize("spec", [
+    FilterSpec(ftype="Bandpass", shape="Chebyshev", subtype="Coaxial resonators, capacitive coupling",
+               order=4, fc=900e6, bw=40e6),
+    FilterSpec(ftype="Lowpass", shape="Chebyshev, singly terminated", order=5, fc=100e6),
+    FilterSpec(ftype="Lowpass", shape="Elliptic", order=7, fc=100e6, amin_db=60),
+    FilterSpec(ftype="Lowpass", shape="Chebyshev", order=5, fc=100e6,
+               std_series_l="E24", std_series_c="E96", q_l=80.0, q_c=120.0),
+])
+def test_result_state_round_trip(spec):
+    """The saved circuit keeps TEM lines, infinite terminations, Q and ideal references."""
+    from vektorfil.filters import project
+    res = design(spec)
+    data = json.loads(json.dumps(project.result_to_dict(res), allow_nan=False))
+    back = project.result_from_dict(data)
+    assert back.spec == res.spec
+    assert back.ladder.title == res.ladder.title
+    assert back.ladder.r_load == res.ladder.r_load
+    assert back.ladder.q_l == res.ladder.q_l and back.ladder.q_c == res.ladder.q_c
+    assert len(back.ladder.branches) == len(res.ladder.branches)
+    for old, new in zip(res.ladder.branches, back.ladder.branches):
+        assert (old.pos, old.kind) == (new.pos, new.kind)
+        for attr in ("L", "C", "z0", "theta", "f_ref"):
+            a, b = getattr(old, attr), getattr(new, attr)
+            assert (a is None) == (b is None)
+            if a is not None:
+                assert b == pytest.approx(float(a))
+    assert (back.ideal_ladder is None) == (res.ideal_ladder is None)
+    if res.ideal_ladder is not None:
+        assert len(back.ideal_ladder.branches) == len(res.ideal_ladder.branches)
+    assert math.isfinite(back.info["aa_db"])
+    assert set(back.info) == set(res.info)

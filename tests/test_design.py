@@ -26,6 +26,23 @@ def test_chebyshev_lowpass_example():
     assert count(r) == (4, 3)
 
 
+@pytest.mark.parametrize("spec", [
+    FilterSpec(ftype="Lowpass", shape="Chebyshev", order=5, fc=100e6),
+    FilterSpec(ftype="Highpass", shape="Chebyshev", order=5, fc=100e6),
+    FilterSpec(ftype="Bandpass", shape="Chebyshev", subtype="Shunt resonators, capacitive coupling",
+               order=5, fc=100e6, bw=5e6, resonator=1e-9),
+    FilterSpec(ftype="Lowpass", shape="Chebyshev, singly terminated", subtype=SHUNT_FIRST,
+               order=5, fc=100e6),
+    FilterSpec(ftype="Lowpass", shape="Chebyshev", order=5, fc=100e6,
+               std_series_l="E24", std_series_c="E96", std_tol_l=5, std_tol_c=1),
+])
+def test_title_for_matches_design(spec):
+    from vektorfil.filters.design import title_for
+
+    r = design(spec)
+    assert title_for(r.spec, r.info) == r.ladder.title
+
+
 @pytest.mark.parametrize("shape,aa", [("Butterworth", 1.0), ("Chebyshev", 3.0), ("Bessel", 6.0)])
 @pytest.mark.parametrize("ftype", ["Lowpass", "Highpass"])
 def test_attenuation_at_cutoff(shape, aa, ftype):
@@ -113,10 +130,47 @@ def test_standard_values_improve_on_rounding():
     r = design(FilterSpec(shape="Chebyshev", order=7, fc=100e6, ripple_db=0.1, std_series="5% (E24)"))
     vals = [v for b in r.ladder.branches for v in (b.L, b.C) if v is not None]
     assert all(abs(nearest(v, SERIES["5% (E24)"]) / v - 1) < 1e-9 for v in vals)
+    assert r.info["std"]["series_l"] == r.info["std"]["series_c"] == "E24"
+    assert r.info["std"]["tol_l"] == r.info["std"]["tol_c"] == 5.0
     assert r.info["std"]["pass_dev_db"] < 0.15
     plain = design(FilterSpec(shape="Chebyshev", order=7, fc=100e6, ripple_db=0.1,
                               std_series="5% (E24)", std_retune=False))
     assert r.info["std"]["pass_dev_db"] < plain.info["std"]["pass_dev_db"]
+
+
+def test_standard_values_choose_lc_series_separately():
+    from vektorfil.filters.stdvalues import SERIES, nearest
+    r = design(FilterSpec(shape="Chebyshev", order=7, fc=100e6, ripple_db=0.1,
+                          std_series_l="E24", std_series_c="E96"))
+    inductors = [b.L for b in r.ladder.branches if b.L is not None]
+    capacitors = [b.C for b in r.ladder.branches if b.C is not None]
+    assert inductors and capacitors
+    assert all(abs(nearest(v, SERIES["E24"]) / v - 1) < 1e-9 for v in inductors)
+    assert all(abs(nearest(v, SERIES["E96"]) / v - 1) < 1e-9 for v in capacitors)
+    assert r.info["std"]["series_l"] == "E24"
+    assert r.info["std"]["series_c"] == "E96"
+    assert "L E24" in r.info["std"]["label"] and "C E96" in r.info["std"]["label"]
+
+
+def test_standard_values_can_leave_one_element_type_ideal():
+    from vektorfil.filters.stdvalues import SERIES, nearest
+    r = design(FilterSpec(shape="Chebyshev", order=5, fc=100e6, ripple_db=0.1,
+                          std_series_l="Ideal", std_series_c="E24"))
+    capacitors = [b.C for b in r.ladder.branches if b.C is not None]
+    assert capacitors
+    assert all(abs(nearest(v, SERIES["E24"]) / v - 1) < 1e-9 for v in capacitors)
+    assert r.info["std"]["series_l"] == "Ideal"
+    assert r.info["std"]["series_c"] == "E24"
+
+
+def test_standard_values_support_e12_for_both_element_types():
+    from vektorfil.filters.stdvalues import SERIES, nearest
+    r = design(FilterSpec(shape="Chebyshev", order=5, fc=100e6, ripple_db=0.1,
+                          std_series_l="E12", std_series_c="E12"))
+    values = [v for b in r.ladder.branches for v in (b.L, b.C) if v is not None]
+    assert values
+    assert all(abs(nearest(v, SERIES["E12"]) / v - 1) < 1e-9 for v in values)
+    assert r.info["std"]["series_l"] == r.info["std"]["series_c"] == "E12"
 
 
 # ----------------------------------------------------------------- symmetric, S2P

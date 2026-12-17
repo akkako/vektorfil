@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QCoreApplication, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
@@ -44,10 +44,14 @@ class _Cell:
     branch: object = None
     names: tuple = (None, None)
     extra: dict = field(default_factory=dict)
+    index: int | None = None   # position in Ladder.branches (None for a port)
 
 
 class SchematicView(QWidget):
     """Widget that draws a Ladder as a schematic (see the module docstring)."""
+
+    branchDoubleClicked = Signal(int)
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.ladder: Ladder | None = None
@@ -56,6 +60,10 @@ class SchematicView(QWidget):
         self.setMinimumHeight(250)
         self._layout = None
         self.port_names = ("1", "2")       # labels of the input and output ports
+        self._hit_cells = []               # (logical rect, branch index) from the last paint
+        self._hit_scale = 1.0
+        self._hit_ox = 0.0
+        self._hit_oy = 0.0
 
     # ------------------------------------------------------------ public
     def set_ladder(self, ladder: Ladder | None, message: str = "", ports=("1", "2")):
@@ -64,12 +72,27 @@ class SchematicView(QWidget):
         self.port_names = tuple(ports)
         self.message = message
         self._layout = None
+        self._hit_cells = []
         self._relayout()
         self.update()
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self.update()
+
+    def mouseDoubleClickEvent(self, event):
+        """Double-click on an element's column asks the window to edit that branch."""
+        if (self.ladder is not None and event.button() == Qt.LeftButton
+                and self._hit_scale > 0):
+            pos = event.position()
+            x = (pos.x() - self._hit_ox) / self._hit_scale
+            y = (pos.y() - self._hit_oy) / self._hit_scale
+            for rect, index in self._hit_cells:
+                if rect.contains(QPointF(x, y)):
+                    self.branchDoubleClicked.emit(index)
+                    event.accept()
+                    return
+        super().mouseDoubleClickEvent(event)
 
     # ------------------------------------------------------------ fonts / colours
     def _fonts(self):
@@ -131,6 +154,11 @@ class SchematicView(QWidget):
                     continue
                 w = 14 + GAP + self._label_w(lab_l + lab_c) + 22
             cells.append(_Cell(b.kind, w, b, (ln, cn)))
+        branch_index = 0
+        for cell in cells:
+            if cell.branch is not None:
+                cell.index = branch_index
+                branch_index += 1
         cells.append(_Cell("port_out", 60 + self._label_w([self._term_text(lad.r_load)]) / 2))
         self._layout = cells
         lh = self.lh
@@ -144,9 +172,9 @@ class SchematicView(QWidget):
     def _term_text(r):
         """Termination label: '50 Ω', or 'open' / 'short' for a singly terminated end."""
         if r == float("inf"):
-            return "open"
+            return QCoreApplication.translate("SchematicView", "open")
         if r == 0:
-            return "short"
+            return QCoreApplication.translate("SchematicView", "short")
         return f"{r:.4g} Ω"
 
     @staticmethod
@@ -244,13 +272,19 @@ class SchematicView(QWidget):
         fg, valc, dim, node = self._colors()
         lad = self.ladder
         if lad is None or self._layout is None:
+            self._hit_cells = []
             p.setPen(dim)
-            p.drawText(self.rect(), Qt.AlignCenter, self.message or "No design")
+            p.drawText(self.rect(), Qt.AlignCenter, self.message or
+                       QCoreApplication.translate("SchematicView", "No design"))
             return
         scale = min(MAX_SCALE, self.width() / self.total_w, self.height() / self.total_h)
         scale = max(scale, MIN_SCALE)
-        p.translate(max(4.0, (self.width() - self.total_w * scale) / 2),
-                    max(2.0, (self.height() - self.total_h * scale) / 2))
+        ox = max(4.0, (self.width() - self.total_w * scale) / 2)
+        oy = max(2.0, (self.height() - self.total_h * scale) / 2)
+        self._hit_cells = []
+        self._hit_scale = scale
+        self._hit_ox, self._hit_oy = ox, oy
+        p.translate(ox, oy)
         p.scale(scale, scale)
 
         wire = QPen(fg, 1.5)
@@ -263,6 +297,8 @@ class SchematicView(QWidget):
             x0, x1 = x, x + c.width
             b = c.branch
             ln, cn = c.names
+            if c.branch is not None and c.index is not None:
+                self._hit_cells.append((QRectF(x0, 0, c.width, self.total_h), c.index))
             if c.kind in ("port_in", "port_out"):
                 r = lad.r_source if c.kind == "port_in" else lad.r_load
                 if c.kind == "port_in":

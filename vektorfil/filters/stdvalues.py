@@ -18,16 +18,29 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
+from PySide6.QtCore import QCoreApplication
 from scipy.optimize import least_squares
 
+E12 = [1.0, 1.2, 1.5, 1.8, 2.2, 2.7, 3.3, 3.9, 4.7, 5.6, 6.8, 8.2]
 E24 = [1.0, 1.1, 1.2, 1.3, 1.5, 1.6, 1.8, 2.0, 2.2, 2.4, 2.7, 3.0, 3.3, 3.6, 3.9, 4.3, 4.7,
        5.1, 5.6, 6.2, 6.8, 7.5, 8.2, 9.1]
 SERIES = {
-    "5% (E24)": E24,
-    "2% (E48)": [round(10 ** (i / 48), 2) for i in range(48)],
-    "1% (E96)": [round(10 ** (i / 96), 2) for i in range(96)],
+    "E12": E12,
+    "E24": E24,
+    "E48": [round(10 ** (i / 48), 2) for i in range(48)],
+    "E96": [round(10 ** (i / 96), 2) for i in range(96)],
 }
-SERIES_NAMES = ["Ideal"] + list(SERIES)
+# The old single "Values" selector combined the E-series with its usual tolerance.
+# Keep those labels readable for old design files and callers; new selections choose
+# the series and the tolerance independently.
+LEGACY_SERIES = {
+    "5% (E24)": ("E24", 5.0),
+    "2% (E48)": ("E48", 2.0),
+    "1% (E96)": ("E96", 1.0),
+}
+TOLERANCES = (10.0, 5.0, 2.0, 1.0)
+SERIES.update({legacy: SERIES[name] for legacy, (name, _) in LEGACY_SERIES.items()})
+SERIES_NAMES = ["Ideal", "E12", "E24", "E48", "E96"]
 
 
 def _decade_table(series):
@@ -118,10 +131,17 @@ class _Objective:
         return SnapReport(lad, method, pd, sl, float(np.sqrt(np.mean(v * v))))
 
 
-def snap(ideal, series_name, f, aa_db=0.1, retune=True, stop_db=80.0):
+def snap(ideal, series_name, f, aa_db=0.1, retune=True, stop_db=80.0, series_c=None):
     """Return the better of plain rounding and sequential snap-and-retune.
+
+    ``series_name`` is the E-series for inductors; ``series_c`` is the independent
+    E-series for capacitors (omitted = use the same series, as older callers did).
+    A type set to ``"Ideal"`` is not quantised, but with ``retune`` enabled it is still
+    re-tuned to compensate for the standard values chosen for the other type.
     stop_db: stopband requirement (dB of attenuation) -- Amin for elliptic filters."""
-    series = SERIES[series_name]
+    table_l = None if not series_name or series_name == "Ideal" else SERIES[series_name]
+    c_name = series_name if series_c is None else series_c
+    table_c = None if not c_name or c_name == "Ideal" else SERIES[c_name]
     f = np.asarray(f, float)
     if len(f) > 400:
         f = f[np.linspace(0, len(f) - 1, 400).astype(int)]
@@ -130,8 +150,15 @@ def snap(ideal, series_name, f, aa_db=0.1, retune=True, stop_db=80.0):
     # plain rounding
     plain = copy.deepcopy(ideal)
     sl = _slots(plain)
-    _set(plain, sl, [nearest(v, series) for v in _get(plain, sl)])
-    best = obj.report(plain, "nearest value")
+    tables = [table_l if attr == "L" else table_c for _, attr in sl]
+    constrained = [k for k, table in enumerate(tables) if table is not None]
+    if not constrained:
+        raise ValueError("snap() needs at least one non-ideal E-series")
+    vals = _get(plain, sl).astype(float)
+    for k in constrained:
+        vals[k] = nearest(vals[k], tables[k])
+    _set(plain, sl, vals)
+    best = obj.report(plain, QCoreApplication.translate("StandardValues", "nearest value"))
     if not retune:
         return best
 
@@ -157,11 +184,13 @@ def snap(ideal, series_name, f, aa_db=0.1, retune=True, stop_db=80.0):
         v[free] = np.exp(r.x)
         return v
 
-    while free:
-        # snap the free element that is already closest to a standard value
-        dist = [abs(math.log(nearest(vals[k], series) / vals[k])) for k in free]
-        k = free[int(np.argmin(dist))]
-        vals[k] = nearest(vals[k], series)
+    constrained_set = set(constrained)
+    while any(k in constrained_set for k in free):
+        # snap the free standard-valued element that is already closest to a standard value
+        dist = [(abs(math.log(nearest(vals[k], tables[k]) / vals[k])), k)
+                for k in free if k in constrained_set]
+        k = min(dist)[1]
+        vals[k] = nearest(vals[k], tables[k])
         free.remove(k)
         vals = retune_free(vals, free)
 
@@ -170,19 +199,19 @@ def snap(ideal, series_name, f, aa_db=0.1, retune=True, stop_db=80.0):
         e = obj.vector(lad)
         return float(e @ e)
 
-    # discrete polish: one standard step up/down per element
+    # discrete polish: one standard step up/down per standard-valued element
     cur = err(vals)
     for _ in range(3):
         improved = False
-        for k in range(len(vals)):
+        for k in constrained:
             for d in (-1, 1):
                 trial = vals.copy()
-                trial[k] = step(vals[k], series, d)
+                trial[k] = step(vals[k], tables[k], d)
                 e = err(trial)
                 if e < cur - 1e-12:
                     vals, cur, improved = trial, e, True
         if not improved:
             break
     _set(lad, slots, vals)
-    tuned = obj.report(lad, "snap and re-tune")
+    tuned = obj.report(lad, QCoreApplication.translate("StandardValues", "snap and re-tune"))
     return tuned if tuned.rms_error <= best.rms_error else best

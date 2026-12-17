@@ -3,8 +3,9 @@
 by Pieter Ibelings
 
 An educational RF filter design tool.  The goal: a simple, interactive workflow -- pick
-a filter, type values, see the schematic and response update live -- on top of a real
-network-synthesis engine rather than tables.
+a filter, type values, press **Forward Design** to synthesize the circuit, edit components
+directly on the schematic, and press **Reverse Verification** to measure the response --
+on top of a real network-synthesis engine rather than tables.
 
 VektorFIL was created from scratch by Pieter Ibelings with the help of Claude (Anthropic's
 AI assistant).  Everything is written from published theory (see *References*); no code or
@@ -59,6 +60,36 @@ python -m venv .venv
 .venv/Scripts/python -m vektorfil --selftest            # quick check without a window
 ```
 
+## Languages
+
+The interface is internationalised with Qt translation catalogues. It starts in the
+language of the operating system, so a Simplified Chinese system gets the Chinese
+interface automatically. The language can be changed at any time from the **Language**
+menu in the main and diplexer windows (English, 简体中文, or Follow system); the choice is
+saved for the next start. The complete user guide is translated as well
+([English](docs/index.html) / [简体中文](docs/index.zh-CN.html)) and **Help -> User guide**
+opens the edition matching the interface language.
+
+For scripts and shortcuts the language can also be forced for one run:
+
+```bash
+python -m vektorfil --lang zh_CN
+python -m vektorfil --lang en
+VEKTORFIL_LANGUAGE=zh_CN python -m vektorfil     # PowerShell: $env:VEKTORFIL_LANGUAGE = "zh_CN"
+```
+
+The command line option wins over the environment variable, which wins over the saved
+menu choice; without any of them the system locale is used. Unsupported languages fall
+back to English.
+
+The translation sources and compiled catalogues live in `vektorfil/translations/`
+(`vektorfil_zh_CN.ts` / `.qm`). The plot right-click menus come from pyqtgraph and have
+their own Chinese catalogue there (`pyqtgraph_zh_CN.ts` / `.qm`); both are loaded together.
+After changing interface text, refresh the catalogues with
+`python tools/update_translations.py` and translate the new entries; the `.qm` files are
+compiled as part of the same command. Qt Linguist or any text editor can be used. See
+[docs/i18n.md](docs/i18n.md) for the architecture and for adding another language.
+
 ## Making a release
 
 1. **Version**: set `__version__` in `vektorfil/__init__.py` (e.g. `1.2.0`), run the tests,
@@ -103,11 +134,34 @@ Singly terminated filters (source resistance on one side, the other end open or 
 are the building blocks of diplexers and multiplexers.
 
 Options: edge attenuation, elliptic by Amin, Fs or a stepped stopband mask, end coils for a
-wider tubular range, component Q, a live order estimate.  Extras: standard component values
-(E24/E48/E96 with automatic snap-and-retune), exact band edges for coupled-resonator
-filters, plot markers, Smith chart, step and impulse response, Monte Carlo tolerance
-analysis, an air-core coil calculator, design files, PDF reports, SPICE and Touchstone
-(.s2p) export.
+wider tubular range, component Q, a live order estimate.  Extras: independent
+inductor/capacitor E-series and tolerances (E12/E24/E48/E96 with forward-design
+snap-and-retune), manual **Forward Design** and **Reverse Verification** buttons,
+double-click component editing with the response measured from the schematic values,
+exact band edges for coupled-resonator filters, plot markers, Smith chart, step and impulse
+response, Monte Carlo tolerance analysis, an air-core coil calculator, design files that
+keep manual component changes, PDF reports, SPICE and Touchstone (.s2p) export.
+
+The bottom **Forward Design** button is the only step that synthesizes a new circuit and
+applies E-series matching. Double-click an element in the schematic to change its value:
+the existing curves and summary stay as they are until you press **Reverse Verification**,
+which measures the current schematic values (using the component Q fields) without
+synthesizing or snapping anything. Reverse Verification also re-identifies the
+approximation from the response and backfills the measurable specification fields from
+the current schematic: source resistance, cutoff or centre frequency, bandwidth, ripple,
+edge attenuation and — for elliptic filters — Amin or Fs. Edge attenuation is reset to
+its native default (3.0103 dB for Butterworth/Bessel, the band ripple for
+Chebyshev/elliptic). Elliptic circuits keep their finite-zero topology; Mask mode is left
+untouched. If the best approximation is not
+decisively better than the current one, the current approximation is kept and the summary
+says so. The inferred values become the new Forward Design baseline and are written to the
+design file. Specification inference uses the lossless element values, because the target
+prototype is independent of component Q; the plotted response, measured band edges and
+summary still use the Q fields, and a note says so while Q is active. Structural settings
+follow the current circuit; Q, E-series/tolerance and the order-estimate helper stay as
+currently selected. Design files store the current circuit, so manual edits survive
+closing and reopening the program; design files written by older versions have no stored
+circuit and are synthesized with Forward Design after opening.
 
 ## Code map
 
@@ -132,16 +186,21 @@ vektorfil/
   filters/               the interactive design layer
     design.py            FilterSpec -> design() -> DesignResult (ladder + info); circuit
                          names; stepped stopband masks; order estimate
-    stdvalues.py         E-series values, snapping with re-tuning
+    stdvalues.py         E-series grids and snap-and-retune, independently for L and C
     diplexer.py          lowpass/highpass diplexer from singly terminated channels
     project.py           design files (.vfil, JSON)
-  analysis/              tools that work on a finished design (plain numpy)
+  analysis/              tools that work on a finished design (numpy/scipy, no synthesis)
     montecarlo.py        component-tolerance spread of the response
     timedomain.py        step and impulse response by inverse FFT
     coil.py              single-layer air-core coils (Wheeler 1982)
+    reverse.py           measured band edges, 3 dB points, passband variation, return
+                         loss and stopband attenuation of the schematic values
+    identify.py          fits Butterworth/Chebyshev/Bessel to a lossless response and
+                         measures passband ripple for Reverse Verification's backfill
   gui/
-    filter_window.py     main window (PySide6 / Qt), live recompute in a worker thread,
-                         markers, design files, menus, About box, --selftest
+    filter_window.py     main window (PySide6 / Qt), manual Forward Design in a worker
+                         thread, Reverse Verification, double-click editing, markers,
+                         design files, menus, About box, --selftest
     diplexer_window.py   diplexer designer (Tools -> Diplexer...)
     schematic.py         schematic drawing with measured, non-overlapping labels
     smith.py             Smith chart of S11
@@ -149,13 +208,17 @@ vektorfil/
     coil_dialog.py       Tools -> Air-core coil
     report.py            File -> Export report (PDF)
     plotstyle.py         shared plot colours and styling
+    widgets.py           small shared widgets (combo boxes with language-independent values)
+  i18n.py                runtime language selection and Qt translator loading
+  translations/          Qt translation catalogues (vektorfil_zh_CN.*, pyqtgraph_zh_CN.*)
   app_paths.py           where logs (AppData) and bundled resources live
 tests/                   pytest regression tests (closed-form values, published
                          S/FILSYN examples, simulated responses)
 examples/                small scripts (plots)
 tools/                   release tooling: build_windows.py (Windows installer and zip),
                          build_unix.py (macOS app / Linux archive), requirements-build.txt
-                         (pinned versions), collect_licenses.py, make_icon.py
+                         (pinned versions), collect_licenses.py, make_icon.py,
+                         update_translations.py (refresh and compile the Qt catalogues)
 .github/workflows/       build.yml: tests on three systems, macOS and Linux release builds
 installer/               Inno Setup script for the Windows installer
 assets/                  program icon
@@ -201,6 +264,20 @@ it was built from; the tests do the same.
 
 VektorFIL is provided as-is.  Issues, feature requests and pull requests are not accepted.
 You are welcome to fork it and change it in any way the GPLv3 allows.
+
+### Translation contributions
+
+Translation improvements and new languages are welcome contributions. The English strings
+remain the source in the code; translations are kept as Qt catalogues in
+`vektorfil/translations/`. The following translations are included in this repository:
+
+* **简体中文 (`zh_CN`)** — interface, plot context menus and user guide. Translated by **akako**, with assistance from DeepSeek.
+
+To improve a translation or add a language, follow the workflow in
+[docs/i18n.md](docs/i18n.md): edit the `.ts` catalogue, run
+`python tools/update_translations.py`, and include both the `.ts` and compiled `.qm` files.
+When you share a translation, add your name (or the translator's name) and the language to
+the list above so the contribution is credited.
 
 ## License
 
