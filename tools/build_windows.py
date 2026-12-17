@@ -28,7 +28,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-BUILD = Path(os.environ.get("VEKTORFIL_BUILD", Path.home() / "VektorFIL-build"))
+# Keep the build directory absolute: PyInstaller resolves --version-file relative to
+# --specpath, so a relative VEKTORFIL_BUILD (as used in CI) would otherwise double the path.
+BUILD = Path(os.environ.get("VEKTORFIL_BUILD", Path.home() / "VektorFIL-build")).expanduser().resolve()
 sys.path.insert(0, str(ROOT))
 from vektorfil import __version__  # noqa: E402
 
