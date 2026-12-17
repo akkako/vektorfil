@@ -184,6 +184,9 @@ def test_language_menu_switches_the_window_live(app, tmp_path):
         w.s_order.setValue(7)
         w.e_fc.setText("150")
         assert w.windowTitle() == "VektorFIL — L-C filter synthesis"
+        assert w.forward_btn.text() == "Forward Design"
+        w.forward_btn.click()
+        assert wait_until(app, lambda: w.result is not None and not w._designing)
         actions = {a.objectName(): a for a in w.findChildren(QAction)}
         assert "language_zh_CN" in actions and "language_system" in actions
         assert "language_en" in actions
@@ -191,6 +194,8 @@ def test_language_menu_switches_the_window_live(app, tmp_path):
 
         actions["language_zh_CN"].trigger()
         assert wait_until(app, lambda: w.result is not None)
+        assert w.forward_btn.text() == "正向设计"
+        assert w.reverse_btn.text() == "反向验算"
         assert i18n.current_language() == "zh_CN"
         assert i18n.current_preference() == "zh_CN"
         assert w.windowTitle() == "VektorFIL — L-C 滤波器综合"
@@ -238,6 +243,33 @@ def test_language_menu_switches_the_window_live(app, tmp_path):
         # The rebuilt plot uses pyqtgraph's English menu strings again.
         assert w.plot_resp.getPlotItem().ctrlMenu.title() == "Plot Options"
         assert w.plot_resp.scene().contextMenu[0].text() == "Export..."
+    finally:
+        w.close()
+
+
+def test_language_switch_keeps_a_reverse_verification_report(app):
+    from vektorfil.gui.filter_window import FilterWindow
+
+    w = FilterWindow()
+    w.show()
+    try:
+        w.forward_btn.click()
+        assert wait_until(app, lambda: w.result is not None and not w._designing)
+        w.reverse_btn.click()
+        assert w._result_mode == "reverse" and w._reverse_report is not None
+        target_fc = w.result.spec.fc
+        target_ripple = w.result.spec.ripple_db
+        actions = {a.objectName(): a for a in w.findChildren(QAction)}
+        actions["language_zh_CN"].trigger()
+        assert wait_until(app, lambda: w.result is not None)
+        assert i18n.current_language() == "zh_CN"
+        assert w._result_mode == "reverse"
+        assert w._reverse_report is not None
+        assert w.reverse_btn.text() == "反向验算"
+        assert "反向验算" in w.info.text()
+        assert "规格参数已根据当前电路更新。" in w.info.text()
+        assert w.result.spec.fc == pytest.approx(target_fc)
+        assert w.result.spec.ripple_db == pytest.approx(target_ripple)
     finally:
         w.close()
 

@@ -247,6 +247,28 @@ def default_aa(spec: FilterSpec) -> float:
     return spec.ripple_db
 
 
+def title_for(spec: FilterSpec, info: dict | None = None) -> str:
+    """The translated result title for a specification (used again after a language change).
+
+    The same wording is built by design(); keeping it in one place lets a restored or
+    manually edited circuit show its title in the currently selected language without
+    running a new synthesis.
+    """
+    title = QCoreApplication.translate("Design", "{shape} {ftype}, order {order}").format(
+        shape=shape_label(spec.shape), ftype=_type_label(spec.ftype), order=spec.order)
+    if spec.subtype not in (SHUNT_FIRST, SERIES_FIRST):
+        title += QCoreApplication.translate("Design", ", {topology}").format(topology=_sub_title(spec.subtype))
+    st = (info or {}).get("std")
+    if st:
+        if all(k in st for k in ("series_l", "series_c", "tol_l", "tol_c")):
+            series = std_label(st["series_l"], st["series_c"], st["tol_l"], st["tol_c"])
+        else:
+            series = st.get("label") or series_label(st.get("series", "Ideal"))
+        title = QCoreApplication.translate("Design", "{title} — {series} values").format(
+            title=title, series=series)
+    return title
+
+
 # --------------------------------------------------------------------------- frequency maps
 
 def to_proto(spec: FilterSpec, f):

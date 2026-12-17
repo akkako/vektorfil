@@ -10,7 +10,7 @@ import re
 import sys
 import traceback
 import weakref
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import numpy as np
@@ -25,12 +25,12 @@ from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QButtonGroup, QCh
                                QWidget)
 
 from vektorfil import __version__, app_paths, i18n
-from vektorfil.analysis import timedomain
+from vektorfil.analysis import identify as approx_identify, reverse as reverse_analysis, timedomain
 from vektorfil.filters import (SERIES_NAMES, TOLERANCES, SHUNT_FIRST, TYPES, FilterSpec, approximation_label,
                               auto_freqs, canonical_subtype, design, estimate_orders, legacy_std_series, project,
                               resonator_unit, response_label, series_label, std_selection, subtypes,
                               subtype_label)
-from vektorfil.filters.design import SINGLE, format_mask, parse_mask
+from vektorfil.filters.design import SINGLE, format_mask, parse_mask, std_label, title_for
 from vektorfil.gui.montecarlo_tab import MonteCarloTab
 from vektorfil.gui.plotstyle import C_EXTRA, C_IDEAL, C_S11, C_S21, faded, new_plot
 from vektorfil.gui.schematic import SchematicView, eng
@@ -154,6 +154,71 @@ class EngSpinBox(QAbstractSpinBox):
         return QSize(hint.width() + self.fontMetrics().horizontalAdvance("123.45"), hint.height())
 
 
+# --------------------------------------------------------------------------- component editor
+
+class BranchEditDialog(QDialog):
+    """Edit the L/C/TEM values of one schematic branch.
+
+    Only the values change; the branch type, its position and the topology are kept.
+    No E-series matching is applied here: the values are used exactly as entered.
+    """
+    def __init__(self, parent, branch, names):
+        super().__init__(parent)
+        self.setWindowTitle(self.tr("Edit components"))
+        self.setMinimumWidth(280)
+        self.branch = branch
+        self.values = {}
+        ln, cn = names
+        form = form_layout(self)
+        self.fields = {}
+        if branch.kind == "TEM":
+            if branch.z0 is not None:
+                box = EngSpinBox(f"{branch.z0:.6g}", 1.0, ratio=1.01, parent=self)
+                form.addRow(f"{ln or 'TL'} Z0 (Ω)", box)
+                self.fields["z0"] = box
+            if branch.theta is not None:
+                box = EngSpinBox(f"{branch.theta:.6g}", 1.0, ratio=1.01, parent=self)
+                form.addRow(f"{ln or 'TL'} θ (°)", box)
+                self.fields["theta"] = box
+            if branch.C is not None:
+                box = EngSpinBox(f"{branch.C / 1e-12:.6g}", 1e-12, ratio=1.01, parent=self)
+                form.addRow(f"{cn or 'C'} (pF)", box)
+                self.fields["C"] = box
+        else:
+            if branch.L is not None:
+                box = EngSpinBox(f"{branch.L / 1e-9:.6g}", 1e-9, ratio=1.01, parent=self)
+                form.addRow(f"{ln or 'L'} (nH)", box)
+                self.fields["L"] = box
+            if branch.C is not None:
+                box = EngSpinBox(f"{branch.C / 1e-12:.6g}", 1e-12, ratio=1.01, parent=self)
+                form.addRow(f"{cn or 'C'} (pF)", box)
+                self.fields["C"] = box
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self._accept_values)
+        buttons.rejected.connect(self.reject)
+        form.addRow(buttons)
+
+    def _accept_values(self):
+        values = {}
+        for attr, box in self.fields.items():
+            try:
+                value = box.value()
+            except ValueError as e:
+                QMessageBox.warning(self, self.windowTitle(), str(e))
+                return
+            if value is None or not math.isfinite(value) or value <= 0:
+                QMessageBox.warning(self, self.windowTitle(),
+                                    self.tr("Every value must be a positive number."))
+                return
+            if attr == "theta" and not (0 < value < 180):
+                QMessageBox.warning(self, self.windowTitle(),
+                                    self.tr("The line length must be between 0 and 180 degrees."))
+                return
+            values[attr] = float(value)
+        self.values = values
+        self.accept()
+
+
 # --------------------------------------------------------------------------- plot cursor
 
 class PlotCursor:
@@ -264,9 +329,11 @@ class FilterWindow(QMainWindow):
     """Main window: the specification, step by step, on the left; plots over the
     schematic on the right.
 
-    Every edit restarts a short timer; when it fires, the spec is read and designed in a
-    worker thread (DesignJob).  Results carry a generation number so a stale result from
-    an older edit is ignored.
+    The specification is not synthesized automatically: Forward Design computes the
+    component values, manual schematic edits are kept as the truth, and Reverse
+    Verification measures the current circuit without any E-series matching.  A design
+    runs in a worker thread (DesignJob); results carry a generation number so a stale
+    result from an older request is ignored.
     """
     def __init__(self):
         super().__init__()
@@ -278,8 +345,13 @@ class FilterWindow(QMainWindow):
         self.pool.setMaxThreadCount(1)
         self.gen = 0
         self.result = None
+        self._result_mode = None      # None | 'forward' | 'modified' | 'reverse'
+        self._reverse_report = None
+        self._designing = False
         self.path = None              # design file shown in the title bar
         self.remember_last = False    # main() sets this: save the design on close for the next start
+        # Programmatic schedule() (scripts/tests) uses this debounce.  Input changes and
+        # the Forward Design button do not start it automatically.
         self.timer = QTimer(self, singleShot=True, interval=120)
         self.timer.timeout.connect(self._launch)
         self._coil_dlg = None
@@ -300,7 +372,22 @@ class FilterWindow(QMainWindow):
         split.addWidget(right)
         split.setStretchFactor(1, 1)
         split.setSizes([left.minimumWidth(), 960])
-        self.setCentralWidget(split)
+        root = QWidget()
+        layout = QVBoxLayout(root)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(split, 1)
+        bar = QHBoxLayout()
+        bar.setContentsMargins(8, 4, 8, 4)
+        bar.addStretch(1)
+        self.forward_btn = QPushButton(self.tr("Forward Design"))
+        self.forward_btn.clicked.connect(self.forward_design)
+        self.reverse_btn = QPushButton(self.tr("Reverse Verification"))
+        self.reverse_btn.clicked.connect(self.reverse_verify)
+        bar.addWidget(self.forward_btn)
+        bar.addWidget(self.reverse_btn)
+        layout.addLayout(bar)
+        self.setCentralWidget(root)
         if self._menus is None:
             self._build_menu()
         else:
@@ -308,7 +395,8 @@ class FilterWindow(QMainWindow):
         self.statusBar().showMessage(self.tr("Ready"))
         self._set_path(getattr(self, "path", None))
         self._sync_visibility()
-        self.schedule()
+        self.input_changed()
+        self._update_buttons()
 
     def _language_changed(self, *_):
         """Rebuild the interface after the language switched, keeping the design."""
@@ -323,8 +411,9 @@ class FilterWindow(QMainWindow):
         path = getattr(self, "path", None)
         self.gen += 1
         self.timer.stop()
-        old_est = getattr(self, "est_timer", None)
         self.est_timer.stop()
+        self._designing = False
+        old_est = getattr(self, "est_timer", None)
         if old_est is not None:
             old_est.deleteLater()
         old_range = getattr(self, "range_dlg", None)
@@ -332,6 +421,8 @@ class FilterWindow(QMainWindow):
             old_range.close()
             old_range.deleteLater()
         self.result = None
+        self._result_mode = None
+        self._reverse_report = None
         self._build_ui()
         self.apply_spec(spec, view)
         self._set_path(path)
@@ -551,24 +642,25 @@ class FilterWindow(QMainWindow):
         self.chk_auto = self.range_dlg.chk_auto
         self.e_f1, self.e_f2, self.s_pts = self.range_dlg.e_f1, self.range_dlg.e_f2, self.range_dlg.s_pts
 
-        # signals: selections change which inputs apply, every input triggers a redesign
+        # signals: selections change which inputs apply; changing inputs only refreshes
+        # the order estimate.  Forward Design is the only automatic-synthesis trigger.
         self.est_timer = QTimer(self, singleShot=True, interval=150)
         self.est_timer.timeout.connect(self._update_estimate)
-        reselect = lambda *_: (self._sync_visibility(), self.schedule())  # noqa: E731
+        reselect = lambda *_: (self._sync_visibility(), self.input_changed())  # noqa: E731
         self.type_group.idClicked.connect(reselect)
         for c in (self.c_approx, self.c_circuit, self.c_even, self.c_espec):
             c.currentIndexChanged.connect(reselect)
         self.chk_single.toggled.connect(reselect)
         for e in (self.e_ripple, self.e_amin, self.e_theta):
-            e.valueChanged.connect(self.schedule)
+            e.valueChanged.connect(self.input_changed)
         for e in (self.e_rs, self.e_fc, self.e_bw, self.e_res, self.e_aa, self.e_fs, self.e_mask,
                   self.e_ql, self.e_qc):
-            e.textChanged.connect(self.schedule)
-        self.s_order.valueChanged.connect(self.schedule)
+            e.textChanged.connect(self.input_changed)
+        self.s_order.valueChanged.connect(self.input_changed)
         for c in (self.chk_edges, self.chk_coils, self.chk_retune):
-            c.toggled.connect(self.schedule)
+            c.toggled.connect(self.input_changed)
         for c in (self.c_std_l, self.c_std_c):
-            c.currentIndexChanged.connect(self.schedule)
+            c.currentIndexChanged.connect(self.input_changed)
         for c in (self.c_tol_l, self.c_tol_c):
             c.currentIndexChanged.connect(self._std_tolerance_changed)
         for e in (self.e_est_f, self.e_est_a):
@@ -587,6 +679,7 @@ class FilterWindow(QMainWindow):
         need = (panel.minimumSizeHint().width() + scroll.verticalScrollBar().sizeHint().width()
                 + 2 * scroll.frameWidth())
         scroll.setMinimumWidth(max(360, need))
+        self.left_scroll = scroll
         return scroll
 
     # ------------------------------------------------------------------ right panel
@@ -595,6 +688,8 @@ class FilterWindow(QMainWindow):
         the schematic (in a scroll area)."""
         pg.setConfigOptions(antialias=True)
         self.schematic = SchematicView()
+        self.schematic.branchDoubleClicked.connect(self._edit_branch)
+        self.schematic.setToolTip(self.tr("Double-click an element to edit its value"))
         pal = self.palette()
         bg = pal.base().color()
         fg = pal.text().color()
@@ -972,14 +1067,31 @@ class FilterWindow(QMainWindow):
             f"{approximation_label(k)} <b>{'—' if v is None else v}</b>" for k, v in res.items()))
 
     # ------------------------------------------------------------------ compute
+    def input_changed(self, *_):
+        """An input changed: refresh only the live order estimate.
+
+        Forward synthesis is deliberately not triggered here.  The Forward Design
+        button (or the programmatic ``schedule``/``forward_design`` helper) starts it.
+        """
+        if getattr(self, "est_timer", None) is not None:
+            self.est_timer.start()
+
+    def forward_design(self, *_):
+        """The Forward Design button: synthesize component values for the current spec."""
+        if self._designing:
+            return
+        self.timer.stop()
+        self._launch()
+
     def schedule(self, *_):
+        """Programmatic forward-design trigger kept for scripts (debounced)."""
         self.timer.start()
         self.est_timer.start()
 
     def _std_tolerance_changed(self, *_):
         """A component-value tolerance also seeds the Monte Carlo tolerance fields."""
         self._sync_mc_tolerances()
-        self.schedule()
+        self.input_changed()
 
     def _sync_mc_tolerances(self):
         tab = getattr(self, "mc_tab", None)
@@ -987,8 +1099,17 @@ class FilterWindow(QMainWindow):
             tab.set_tolerances(self.c_tol_l.currentData() or 5.0,
                                self.c_tol_c.currentData() or 5.0)
 
+    def _update_buttons(self):
+        """Forward is enabled when idle; Reverse needs a circuit to verify."""
+        if not hasattr(self, "forward_btn") or not hasattr(self, "reverse_btn"):
+            return
+        self.forward_btn.setEnabled(not self._designing)
+        self.reverse_btn.setEnabled(self.result is not None and not self._designing)
+
     def _launch(self):
-        """Start a design job for the current inputs (called by the debounce timer)."""
+        """Start a design job for the current inputs."""
+        if self._designing:
+            return
         try:
             spec = self.spec()
             if spec.fc is None or spec.r_source is None:
@@ -1003,32 +1124,43 @@ class FilterWindow(QMainWindow):
         matching = any(series != "Ideal" for series in std_selection(spec)[:2])
         self.statusBar().showMessage(self.tr("Matching standard values…") if matching
                                      else self.tr("Computing…"))
+        self._designing = True
+        self._update_buttons()
         self.pool.start(job)
 
     def _failed(self, gen, msg):
         """Show a design error, unless a newer request has been made since."""
         if gen != self.gen:
             return
+        self._designing = False
+        self._update_buttons()
         first = msg.splitlines()[0]
         self.statusBar().showMessage(self.tr("Cannot design: {error}").format(error=first))
         self.info.setText(f"<span style='color:#c0392b'>{first}</span>")
 
-    def _done(self, gen, res):
-        """Show a finished design: schematic, element list, summary, plots."""
-        if gen != self.gen:
-            return  # a newer request is on its way
-        self.result = res
+    def _show_circuit(self, res):
+        """Schematic and element values for one circuit (without touching the plots)."""
         lad = res.ladder
+        title = title_for(res.spec, res.info)
+        if title:
+            lad.title = title          # keep the title in the current UI language
         self.schematic.set_ladder(lad)
-        self.mc_tab.clear()          # a spread belongs to the design it was computed for
         txt = lad.title + "\n\n" + lad.table()
         if res.ideal_ladder is not None:
             txt += "\n\n" + self.tr("Ideal (unrounded) values:") + "\n" + res.ideal_ladder.table()
         self.elements.setPlainText(txt)
-        # info
+
+    def _forward_summary(self, res):
+        """The forward-design parameter summary as HTML."""
         inf = res.info
+
         def fl(v):
-            return " / ".join(eng(x, "Hz") for x in v) if isinstance(v, (tuple, list)) else eng(v, "Hz")
+            if v is None:
+                return ""
+            if isinstance(v, (tuple, list)):
+                return " / ".join(eng(x, "Hz") for x in v)
+            return eng(v, "Hz")
+
         st = res.ladder.single_terminated
         if st == "open":
             rows = [self.tr("Output: <b>open</b> (singly terminated; S21 = voltage transfer into the open end)")]
@@ -1048,7 +1180,7 @@ class FilterWindow(QMainWindow):
             rows.append(self.tr("Skirts: <b>{a_lo:.1f} dB</b> at {f_lo}, <b>{a_hi:.1f} dB</b> at {f_hi}").format(
                 a_lo=a_lo, f_lo=eng(f_lo, "Hz"), a_hi=a_hi, f_hi=eng(f_hi, "Hz")))
         if "f3db" in inf:
-            if isinstance(inf["f3db"], tuple):
+            if isinstance(inf["f3db"], (tuple, list)):
                 rows.append(self.tr("3 dB frequencies: <b>{values}</b>").format(values=fl(inf["f3db"])))
             else:
                 rows.append(self.tr("3 dB frequency: <b>{value}</b>").format(value=fl(inf["f3db"])))
@@ -1078,19 +1210,471 @@ class FilterWindow(QMainWindow):
                 zeros=", ".join(eng(z, "Hz") for z in inf["zeros"])))
         if "std" in inf:
             st = inf["std"]
+            series = st.get("label") or series_label(st["series"])
+            if all(k in st for k in ("series_l", "series_c", "tol_l", "tol_c")):
+                series = std_label(st["series_l"], st["series_c"], st["tol_l"], st["tol_c"])
             row = self.tr("Standard values {series} ({method}): passband within "
                           "<b>{pass_dev:.3f} dB</b> of ideal").format(
-                series=st.get("label") or series_label(st["series"]), method=st["method"],
-                pass_dev=st["pass_dev_db"])
+                series=series, method=st["method"], pass_dev=st["pass_dev_db"])
             if st["stop_short_db"] > 0.01:
                 row += self.tr(", stopband short by <b>{stop_short:.2f} dB</b>").format(
                     stop_short=st["stop_short_db"])
             rows.append(row)
         rows += [f"<span style='color:#c0392b'>{w}</span>" for w in res.warnings]
-        self.info.setText("<br>".join(rows))
+        return "<br>".join(rows)
+
+    def _modified_message(self):
+        return self.tr("Schematic values modified — click Reverse Verification to update "
+                       "the response and parameters.")
+
+    def _modified_note(self):
+        return "<span style='color:#c0392b'>" + self._modified_message() + "</span>"
+
+    def _display_result(self, res, mode, report=None):
+        """Show a DesignResult in the given state (forward, modified or reverse)."""
+        self.result = res
+        self._result_mode = mode
+        self._reverse_report = report if mode in ("forward", "reverse") else None
+        self._show_circuit(res)
+        self.mc_tab.clear()
+        if mode == "forward":
+            self.info.setText(self._forward_summary(res))
+        elif mode == "reverse":
+            self.info.setText(self._reverse_summary(res, report))
+        elif mode == "modified":
+            self.info.setText(self._modified_note())
+        else:
+            self.info.clear()
+        if mode in ("forward", "reverse"):
+            self._replot()
+        self._update_buttons()
+
+    def _clear_result_display(self):
+        """Forget the circuit on screen (after loading specs without a saved circuit)."""
+        self.result = None
+        self._result_mode = None
+        self._reverse_report = None
+        self._resp_cache = None
+        if hasattr(self, "schematic"):
+            self.schematic.set_ladder(None)
+            self.elements.clear()
+            self.info.clear()
+            self.mc_tab.clear()
+            for curve in (self.c_s21, self.c_ideal, self.c_s11, self.c_gd, self.c_mask,
+                          self.c_step, self.c_imp):
+                curve.setData([], [])
+            self.cur_resp.hide()
+            self.cur_gd.hide()
+            self.smith.set_data([], [], 50.0)
+            for lab in self.mark_labels:
+                self.plot_resp.removeItem(lab)
+            self.mark_labels = []
+            self.mark_dots.setData([])
+            self.mark_box.setVisible(False)
+        self._update_buttons()
+
+    def _done(self, gen, res):
+        """Show a finished forward design: schematic, element list, summary, plots."""
+        if gen != self.gen:
+            return  # a newer request is on its way
+        self._designing = False
+        self._display_result(res, "forward")
         self.statusBar().showMessage(self.tr("{title} — designed in {seconds:.0f} ms").format(
-            title=lad.title, seconds=res.seconds * 1000))
-        self._replot()
+            title=res.ladder.title, seconds=res.seconds * 1000))
+
+    def _edit_branch(self, index):
+        """Double-click on the schematic: edit a branch's L/C/TEM values in place."""
+        res = self.result
+        if res is None or not (0 <= index < len(res.ladder.branches)):
+            return
+        names = res.ladder.designators()[index]
+        dlg = BranchEditDialog(self, res.ladder.branches[index], names)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        branch = res.ladder.branches[index]
+        for attr, value in dlg.values.items():
+            setattr(branch, attr, float(value))
+        # The schematic is the new source of truth, but the curves and measured
+        # parameters stay as they were until Reverse Verification is pressed.
+        self._result_mode = "modified"
+        self._reverse_report = None
+        self._show_circuit(res)
+        self.mc_tab.clear()
+        self.statusBar().showMessage(self._modified_message())
+        self._update_buttons()
+
+    def _reverse_summary(self, res, report):
+        """Measured parameters from the schematic values, as HTML."""
+        if report is None:
+            return self._modified_note()
+
+        def fl(v):
+            if v is None:
+                return "—"
+            if isinstance(v, (tuple, list)):
+                return " / ".join(eng(x, "Hz") for x in v) if v else "—"
+            return eng(v, "Hz")
+
+        rows = [self.tr("<b>Reverse verification</b> (schematic values; no E-series matching)")]
+        info = res.info or {}
+        if info.get("reverse_approx_uncertain"):
+            rows.append("<span style='color:#c0392b'>" + self.tr(
+                "Approximation could not be determined reliably; the current selection was kept.") + "</span>")
+        elif info.get("reverse_approx_changed"):
+            rows.append(self.tr("Approximation updated by matching the measured response."))
+        if info.get("reverse_spec_updated"):
+            if res.ladder.q_l or res.ladder.q_c:
+                rows.append(self.tr(
+                    "Specification fields updated from the lossless element values; component Q remains a simulation setting."))
+            else:
+                rows.append(self.tr("Specification fields updated from the current circuit."))
+        elif info.get("reverse_spec_updated") is False:
+            rows.append("<span style='color:#c0392b'>" + self.tr(
+                "Specification fields were not updated.") + "</span>")
+        rows.append(self.tr("Band edges ({aa_db:.4g} dB): <b>{edges}</b>").format(
+            aa_db=report.aa_db, edges=fl(report.edges)))
+        if report.f3db:
+            if isinstance(report.f3db, (tuple, list)) and len(report.f3db) > 1:
+                rows.append(self.tr("3 dB frequencies: <b>{values}</b>").format(values=fl(report.f3db)))
+            else:
+                rows.append(self.tr("3 dB frequency: <b>{value}</b>").format(value=fl(report.f3db)))
+        if report.center is not None:
+            rows.append(self.tr("Center frequency: <b>{value}</b>").format(value=eng(report.center, "Hz")))
+        if report.bandwidth is not None:
+            rows.append(self.tr("Bandwidth: <b>{value}</b>").format(value=eng(report.bandwidth, "Hz")))
+        if report.passband_variation_db is not None:
+            rows.append(self.tr("Passband variation: <b>{value:.3f} dB</b>").format(
+                value=report.passband_variation_db))
+        if report.return_loss_db is not None:
+            rows.append(self.tr("Worst passband return loss: <b>{value:.2f} dB</b>").format(
+                value=report.return_loss_db))
+        if report.stop_freqs and report.stop_atten_db:
+            for f, a in zip(report.stop_freqs, report.stop_atten_db):
+                rows.append(self.tr("Stopband attenuation: <b>{atten:.2f} dB</b> at {frequency}").format(
+                    atten=a, frequency=eng(f, "Hz")))
+        return "<br>".join(rows)
+
+    def _measure_report(self, lad, spec, info, aa_db=None, target_edges=None):
+        """Run reverse analysis with the target hints carried by a design result.
+
+        The hints only seed the search windows; all reported values come from the
+        supplied ladder.  ``target_edges`` can be overridden when searching for a
+        stopband edge at a high attenuation level, where the passband-edge hints
+        would be too far away.
+        """
+        inf = info or {}
+        if target_edges is None:
+            if spec.ftype in ("Bandpass", "Bandstop") and inf.get("edges") is not None:
+                target_edges = tuple(float(x) for x in inf["edges"])
+            elif spec.ftype in ("Lowpass", "Highpass"):
+                target_edges = (float(spec.fc),)
+            else:
+                target_edges = None
+        else:
+            target_edges = tuple(float(x) for x in target_edges)
+        f3 = inf.get("f3db")
+        if f3 is None:
+            target_f3db = None
+        elif isinstance(f3, (tuple, list)):
+            target_f3db = tuple(float(x) for x in f3)
+        else:
+            target_f3db = (float(f3),)
+        fs = inf.get("fs")
+        if fs is None:
+            target_fs = None
+        elif isinstance(fs, (tuple, list)):
+            target_fs = tuple(float(x) for x in fs)
+        else:
+            target_fs = (float(fs),)
+        return reverse_analysis.verify(
+            lad, spec, aa_db=inf.get("aa_db") if aa_db is None else float(aa_db),
+            target_edges=target_edges, target_f3db=target_f3db, target_fs=target_fs,
+            arithmetic=bool(inf.get("arithmetic", False)))
+
+    @staticmethod
+    def _shape_parts(shape):
+        single = shape.endswith(SINGLE)
+        base = shape[:-len(SINGLE)] if single else shape
+        return base, single
+
+    def _approximation_candidates(self, spec):
+        """All-pole approximations selectable for the current topology/termination."""
+        base, single = self._shape_parts(spec.shape)
+        if base == "Elliptic":
+            return base, single, [base]
+        names = ("Butterworth", "Chebyshev", "Bessel")
+        if single:
+            names = tuple(n for n in names if n in SINGLE_OK)
+        available = []
+        for name in names:
+            full = name + (SINGLE if single else "")
+            if spec.subtype in subtypes(spec.ftype, full):
+                available.append(name)
+        if base not in available:
+            available = [base]
+        return base, single, available
+
+    def _sync_structural_from_circuit(self, spec, approximation):
+        """Restore structure controls from the current circuit before backfilling.
+
+        Response type, circuit, order, termination, even type, resonator, TEM
+        length, edge/end options and elliptic stopband mode describe the circuit
+        itself, so the inferred specification must be based on them.  Component
+        Q, E-series/tolerance and the order-estimate helper are left as the user
+        currently set them.
+        """
+        base, single = self._shape_parts(spec.shape)
+        self.select(ftype=spec.ftype, approximation=approximation, single=single,
+                    circuit=spec.subtype)
+        self.s_order.setValue(int(spec.order))
+        idx = self.c_even.findData(spec.even_type)
+        if idx >= 0:
+            self.c_even.setCurrentIndex(idx)
+        idx = self.c_espec.findData(spec.elliptic_spec)
+        if idx >= 0:
+            self.c_espec.setCurrentIndex(idx)
+        self.e_theta.setValue(float(spec.tem_theta_deg))
+        self.chk_edges.setChecked(bool(spec.edge_correct))
+        self.chk_coils.setChecked(bool(spec.end_coils))
+        self._sync_visibility()
+        self.e_res.setText("" if spec.resonator is None else
+                           f"{spec.resonator / self.e_res.unit_mult:.6g}")
+        self.e_amin.setValue(float(spec.amin_db))
+        self.e_fs.setText(f"{spec.fs / 1e6:.6g}")
+        if spec.elliptic_spec == "Mask":
+            mask = spec.mask
+            self.e_mask.setText(format_mask(mask) if mask else "")
+
+    def _infer_spec_values(self, res, lad0, rep0):
+        """Work out the updated approximation and measurable specification values.
+
+        Raises when the response cannot supply a reference measurement; the caller
+        then leaves every target field untouched.
+        """
+        info = res.info or {}
+        spec = res.spec
+        base, single, candidates = self._approximation_candidates(spec)
+        match = None
+        chosen = base
+        approx_uncertain = False
+        approx_changed = False
+        if base != "Elliptic" and len(candidates) > 1:
+            match = approx_identify.match_approximation(
+                lad0, spec, rep0, candidates=candidates, current=base)
+            chosen = match.chosen
+            approx_uncertain = bool(match.uncertain)
+            approx_changed = bool(match.changed)
+        elif base != "Elliptic" and base not in candidates:
+            approx_uncertain = True
+
+        ripple = None
+        if chosen in ("Butterworth", "Bessel"):
+            ref_aa = reverse_analysis.BUTTER_3DB
+            ref_rep = self._measure_report(lad0, spec, info, aa_db=ref_aa)
+        elif chosen in ("Chebyshev", "Elliptic"):
+            ripple = approx_identify.measure_passband_ripple(lad0, rep0, spec.ftype)
+            if ripple is None and chosen == base:
+                ripple = float(spec.ripple_db)
+            if ripple is None or not (0.0001 <= ripple <= 3.0):
+                raise ValueError("no measurable passband ripple")
+            ref_aa = float(ripple)
+            ref_rep = self._measure_report(lad0, spec, info, aa_db=ref_aa)
+        else:
+            raise ValueError("unsupported approximation")
+        if ref_rep is None or ref_rep.edges is None:
+            raise ValueError("no reference band edges")
+
+        edges = tuple(float(x) for x in ref_rep.edges)
+        if spec.ftype in ("Lowpass", "Highpass"):
+            if not edges:
+                raise ValueError("no cutoff edge")
+            fc = edges[0]
+            bw = None
+        else:
+            if len(edges) < 2:
+                raise ValueError("no pair of band edges")
+            lo, hi = edges[0], edges[1]
+            if not (hi > lo > 0):
+                raise ValueError("invalid band edges")
+            bw = hi - lo
+            fc = 0.5 * (lo + hi) if info.get("arithmetic") else math.sqrt(lo * hi)
+            if not (fc > 0 and bw > 0):
+                raise ValueError("invalid center/bandwidth")
+
+        r_source = float(res.ladder.r_source)
+        if not (math.isfinite(r_source) and r_source > 0):
+            raise ValueError("invalid source resistance")
+
+        elliptic_mode = spec.elliptic_spec
+        new_amin = None
+        new_fs = None
+        fs_hints = None
+        if chosen == "Elliptic":
+            if elliptic_mode == "Amin":
+                values = ref_rep.stop_atten_db or ()
+                if values:
+                    new_amin = min(float(value) for value in values)
+                    if not (math.isfinite(new_amin) and 1.0 <= new_amin <= 200.0):
+                        new_amin = None
+            elif elliptic_mode == "Fs":
+                target_amin = info.get("amin_db")
+                old_fs = info.get("fs")
+                if target_amin is not None and old_fs is not None:
+                    if isinstance(old_fs, (tuple, list)):
+                        hint = tuple(float(x) for x in old_fs)
+                    else:
+                        hint = (float(old_fs),)
+                    try:
+                        fs_rep = self._measure_report(lad0, spec, info, aa_db=target_amin,
+                                                      target_edges=hint)
+                    except Exception:
+                        fs_rep = None
+                    if fs_rep is not None and fs_rep.edges is not None:
+                        found = tuple(float(x) for x in fs_rep.edges)
+                        if spec.ftype in ("Lowpass", "Highpass"):
+                            if found:
+                                new_fs, fs_hints = found[0], found
+                        elif spec.ftype == "Bandpass":
+                            if len(found) >= 2:
+                                new_fs, fs_hints = found[-1], found
+                        elif found:
+                            new_fs, fs_hints = found[0], found
+
+        return {
+            "chosen": chosen,
+            "single": single,
+            "approx_uncertain": approx_uncertain,
+            "approx_changed": approx_changed,
+            "ref_aa": float(ref_aa),
+            "ripple": ripple,
+            "fc": float(fc),
+            "bw": None if bw is None else float(bw),
+            "r_source": r_source,
+            "ref_report": ref_rep,
+            "elliptic_mode": elliptic_mode,
+            "new_amin": new_amin,
+            "new_fs": None if new_fs is None else float(new_fs),
+            "fs_hints": fs_hints,
+        }
+
+    def _update_inferred_targets(self, info, new_spec, values):
+        """Keep the search hints consistent with the newly inferred target spec."""
+        ref_rep = values["ref_report"]
+        ftype = new_spec.ftype
+        info["aa_db"] = values["ref_aa"]
+        if ftype in ("Bandpass", "Bandstop"):
+            if ref_rep.edges is not None:
+                info["edges"] = tuple(float(x) for x in ref_rep.edges)
+        else:
+            info.pop("edges", None)
+        if ref_rep.f3db is not None:
+            if ftype in ("Bandpass", "Bandstop"):
+                info["f3db"] = tuple(float(x) for x in ref_rep.f3db)
+            else:
+                info["f3db"] = float(ref_rep.f3db[0])
+        if values["chosen"] == "Elliptic":
+            if new_spec.elliptic_spec == "Amin" and values["new_amin"] is not None:
+                info["amin_db"] = float(new_spec.amin_db)
+            elif new_spec.elliptic_spec == "Fs" and values["new_fs"] is not None:
+                hints = values["fs_hints"] or (new_spec.fs,)
+                if ftype in ("Bandpass", "Bandstop"):
+                    info["fs"] = tuple(float(x) for x in hints)
+                else:
+                    info["fs"] = float(new_spec.fs)
+        else:
+            info.pop("fs", None)
+            info.pop("amin_db", None)
+
+    def _apply_inferred_spec(self, res, values):
+        """Write the inferred values into the controls and the result baseline."""
+        info = res.info
+        old_spec = res.spec
+        self._sync_structural_from_circuit(old_spec, values["chosen"])
+        self.e_rs.setText(f"{values['r_source']:.6g}")
+        self.e_fc.setText(f"{values['fc'] / 1e6:.6g}")
+        if values["bw"] is not None:
+            self.e_bw.setText(f"{values['bw'] / 1e6:.6g}")
+        if values["chosen"] in ("Chebyshev", "Elliptic") and values["ripple"] is not None:
+            self.e_ripple.setValue(float(values["ripple"]))
+        self.e_aa.setText("")
+        if values["chosen"] == "Elliptic":
+            if values["elliptic_mode"] == "Amin" and values["new_amin"] is not None:
+                self.e_amin.setValue(float(values["new_amin"]))
+            elif values["elliptic_mode"] == "Fs" and values["new_fs"] is not None:
+                self.e_fs.setText(f"{values['new_fs'] / 1e6:.6g}")
+        new_spec = self.spec()
+        res.spec = new_spec
+        self._update_inferred_targets(info, new_spec, values)
+        info["reverse_spec_updated"] = True
+        info["reverse_approx_uncertain"] = bool(values["approx_uncertain"])
+        info["reverse_approx_changed"] = bool(values["approx_changed"])
+        try:
+            return self._measure_report(res.ladder, new_spec, info, aa_db=values["ref_aa"])
+        except Exception:
+            return values["ref_report"]
+
+    def _infer_and_apply_spec(self, res, lad0, rep0):
+        """Backfill the target fields; return the report to show, or None on failure."""
+        info = res.info
+        try:
+            values = self._infer_spec_values(res, lad0, rep0)
+        except Exception:
+            info["reverse_spec_updated"] = False
+            info["reverse_approx_uncertain"] = False
+            info["reverse_approx_changed"] = False
+            return None
+        try:
+            return self._apply_inferred_spec(res, values)
+        except Exception:
+            info["reverse_spec_updated"] = False
+            info["reverse_approx_uncertain"] = False
+            info["reverse_approx_changed"] = False
+            return None
+
+    def reverse_verify(self, *_):
+        """The Reverse Verification button: measure the current schematic values."""
+        res = self.result
+        if res is None:
+            return
+        try:
+            q_l = parse_value(self.e_ql.text())
+            q_c = parse_value(self.e_qc.text())
+            q_l = None if q_l in (None, 0) else q_l
+            q_c = None if q_c in (None, 0) else q_c
+            res.ladder.q_l, res.ladder.q_c = q_l, q_c
+            if res.info is None:
+                res.info = {}
+            inf = res.info
+            spec = res.spec
+            # Report with the current Q for the fallback path; the target fields
+            # are inferred separately from the lossless copy below.
+            report = self._measure_report(res.ladder, spec, inf)
+        except Exception as e:
+            msg = (str(e) or e.__class__.__name__).splitlines()[0]
+            self.statusBar().showMessage(self.tr("Cannot verify: {error}").format(error=msg))
+            self.info.setText(f"<span style='color:#c0392b'>{msg}</span>")
+            return
+
+        final_report = None
+        try:
+            lad0 = replace(res.ladder, q_l=None, q_c=None)
+            rep0 = self._measure_report(lad0, spec, inf)
+            final_report = self._infer_and_apply_spec(res, lad0, rep0)
+        except Exception:
+            final_report = None
+        if final_report is None:
+            inf["reverse_spec_updated"] = False
+            inf["reverse_approx_uncertain"] = False
+            inf["reverse_approx_changed"] = False
+            final_report = report
+
+        self._result_mode = "reverse"
+        self._reverse_report = final_report
+        self._display_result(res, "reverse", final_report)
+        self.statusBar().showMessage(self.tr("Reverse verification complete"))
+        scroll = getattr(self, "left_scroll", None)
+        if scroll is not None:
+            scroll.ensureWidgetVisible(self.info)
 
     def _freqs(self):
         """Frequency sweep: the range from View -> Plot range, or an automatic one."""
@@ -1107,7 +1691,7 @@ class FilterWindow(QMainWindow):
 
     def _replot(self, *_):
         """Recompute and draw the response curves for the current design."""
-        if self.result is None:
+        if self.result is None or self._result_mode == "modified":
             return
         f = self._freqs()
         r = self.result.ladder.response(f)
@@ -1241,7 +1825,8 @@ class FilterWindow(QMainWindow):
     # ------------------------------------------------------------------ time domain
     def _update_time(self):
         """Step and impulse response; computed only while the Time domain tab is shown."""
-        if self.result is None or self.tabs.currentWidget() is not self.plot_td:
+        if (self.result is None or self._result_mode == "modified"
+                or self.tabs.currentWidget() is not self.plot_td):
             return
         f_max, t_end = timedomain.auto_window(self.result.spec, self.result.info)
         tr = timedomain.time_response(self.result.ladder, f_max)
@@ -1254,14 +1839,29 @@ class FilterWindow(QMainWindow):
 
     # ------------------------------------------------------------------ design files
     def view_state(self) -> dict:
-        """Window settings stored in a design file next to the specification."""
-        return {"order_estimate": [self.e_est_a.text(), self.e_est_f.text()],
-                "plot_range": {"auto": self.chk_auto.isChecked(), "start": self.e_f1.text(),
-                               "stop": self.e_f2.text(), "points": self.s_pts.value()},
-                "markers": list(self.markers), "monte_carlo": self.mc_tab.settings()}
+        """Window settings and the restored circuit, stored in a design file."""
+        state = {"order_estimate": [self.e_est_a.text(), self.e_est_f.text()],
+                 "plot_range": {"auto": self.chk_auto.isChecked(), "start": self.e_f1.text(),
+                                "stop": self.e_f2.text(), "points": self.s_pts.value()},
+                 "markers": list(self.markers), "monte_carlo": self.mc_tab.settings()}
+        if self.result is not None:
+            blob = {"mode": self._result_mode or "forward", "data": project.result_to_dict(self.result)}
+            if self._reverse_report is not None:
+                blob["reverse"] = project.json_safe(asdict(self._reverse_report))
+            state["result"] = blob
+        return state
 
     def apply_spec(self, spec: FilterSpec, view: dict | None = None):
-        """Set every input from a FilterSpec (and window settings), then redesign."""
+        """Set every input from a FilterSpec (and window settings).
+
+        If the view carries a saved circuit it is restored without running Forward
+        Design; otherwise the schematic is left empty until Forward Design is pressed.
+        """
+        view = view or {}
+        saved = view.get("result")
+        self.gen += 1                    # ignore a design job that may still be running
+        self.timer.stop()
+        self._designing = False
         spec = replace(spec, subtype=canonical_subtype(spec.ftype, spec.subtype))
         base, single = (spec.shape[:-len(SINGLE)], True) if spec.shape.endswith(SINGLE) else (spec.shape, False)
         self.select(ftype=spec.ftype, approximation=base, single=single)
@@ -1299,7 +1899,6 @@ class FilterWindow(QMainWindow):
         self.chk_retune.setChecked(spec.std_retune)
         self._sync_mc_tolerances()
         self.e_res.setText("" if spec.resonator is None else f"{spec.resonator / self.e_res.unit_mult:.6g}")
-        view = view or {}
         est = view.get("order_estimate")
         if est and len(est) == 2:
             self.e_est_a.setText(est[0])
@@ -1314,7 +1913,24 @@ class FilterWindow(QMainWindow):
         if "monte_carlo" in view:
             self.mc_tab.apply_settings(view["monte_carlo"])
         self._sync_visibility()
-        self.schedule()
+        self._clear_result_display()
+        if saved:
+            try:
+                res = project.result_from_dict(saved.get("data", {}))
+                mode = saved.get("mode", "forward")
+                if mode not in ("forward", "modified", "reverse"):
+                    mode = "modified"
+                report = None
+                if saved.get("reverse"):
+                    report = reverse_analysis.ReverseReport(**project.json_restore(saved["reverse"]))
+                if mode == "reverse" and report is None:
+                    mode = "forward"
+                self._display_result(res, mode, report)
+            except Exception:
+                # A damaged or future circuit block is not fatal: the spec still loads.
+                self._clear_result_display()
+        self.input_changed()
+        self._update_buttons()
 
     def _set_path(self, path):
         """Remember the design file and show its name in the title bar."""
@@ -1591,6 +2207,7 @@ def selftest() -> int:
     # exercise the GUI off-screen as well
     app = QApplication.instance() or QApplication(sys.argv)
     w = FilterWindow()
+    w.forward_design()               # forward design is manual now
     t0 = datetime.datetime.now()
     while w.result is None and (datetime.datetime.now() - t0).total_seconds() < 60:
         app.processEvents()

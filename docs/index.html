@@ -124,6 +124,7 @@ footer { margin-top: 70px; color: var(--muted); font-size: 14px; border-top: 1px
     <li class="grp">Building it</li>
     <li><a href="#q">Component Q</a></li>
     <li><a href="#stdvalues">Standard component values</a></li>
+    <li><a href="#manual">Manual edits and reverse verification</a></li>
     <li><a href="#montecarlo">Monte Carlo tolerance analysis</a></li>
     <li><a href="#coil">Air-core coils</a></li>
     <li><a href="#files">Design files and reports</a></li>
@@ -148,16 +149,17 @@ footer { margin-top: 70px; color: var(--muted); font-size: 14px; border-top: 1px
 <main>
 <h1>VektorFIL user guide</h1>
 <p class="byline">by <b>Pieter Ibelings</b> · <a href="#author">about the author</a></p>
-<p class="lede">Design lumped L-C filters and diplexers by typing a specification and watching the schematic and
-response update as you type, backed by real network synthesis rather than tables. This guide explains every
+<p class="lede">Design lumped L-C filters and diplexers by typing a specification, pressing
+<b>Forward Design</b>, editing components straight on the schematic and pressing <b>Reverse Verification</b>
+to measure the result — backed by real network synthesis rather than tables. This guide explains every
 control and gives just enough theory to understand what the program does and why.</p>
 
 <!-- ================================================================== -->
 <h2 id="intro">What VektorFIL is</h2>
 <p>VektorFIL is an educational RF design tool. Its filter designer follows the long tradition of interactive
 L-C filter programs: choose a response (lowpass, highpass, bandpass, bandstop), an approximation (Butterworth,
-Chebyshev, Bessel, elliptic) and a circuit, enter frequencies and impedances, and the finished schematic with
-element values appears immediately, together with its simulated response.</p>
+Chebyshev, Bessel, elliptic) and a circuit, enter frequencies and impedances, and press
+<b>Forward Design</b> to synthesize the finished schematic and its simulated response.</p>
 <p>Underneath sits a <em>synthesis engine</em>. Instead of looking element values up in printed tables, it
 computes the filter's transfer function for exactly your specification and then extracts the circuit from it,
 element by element, at 50 or more significant digits. The method is the one described by
@@ -223,13 +225,15 @@ running.</div>
 <!-- ================================================================== -->
 <h2 id="quickstart">A first filter in one minute</h2>
 <ol class="steps">
-  <li>Start the program. A 5th-order Chebyshev lowpass at 100&nbsp;MHz is already designed.</li>
+  <li>Start the program. The default specification is a 5th-order Chebyshev lowpass at
+      100&nbsp;MHz, but nothing is synthesized until you press <b>Forward Design</b>.</li>
   <li>Under <b><span class="step">1</span> Response</b> click <b>Lowpass</b>; under <b><span class="step">2</span> Approximation</b> choose <b>Chebyshev</b>; under
       <b><span class="step">3</span> Circuit</b> choose <b>Series element first</b>.</li>
   <li>Under <b><span class="step">4</span> Specification</b> type <code>70</code> for the cutoff frequency, set the order to <code>7</code> and
       the passband ripple to <code>0.25</code>.</li>
-  <li>The plots and the schematic update while you type. The summary at the bottom of the left panel shows the
-      output resistance and the 3&nbsp;dB frequency.</li>
+  <li>Press <b>Forward Design</b> at the bottom of the window. The schematic, the plots and the summary
+      (output resistance, 3&nbsp;dB frequency, standard-value deviation and warnings) appear; changing the
+      inputs alone does not re-synthesize the circuit.</li>
   <li>Hover over the response to read S21 and S11; open <b>Element values</b> for a copyable list, or use
       <b>File → Export</b> for an S2P file or a SPICE netlist.</li>
 </ol>
@@ -254,6 +258,12 @@ right.</figcaption></figure>
 </dl>
 <p>Below the five steps a summary describes the result: output resistance, band edges, stopband, resonator
 range, and any warnings.</p>
+<p>At the bottom of the window are <b>Forward Design</b> and <b>Reverse Verification</b>. Forward Design is the
+only action that synthesizes a new circuit and applies E-series matching. Double-click an element in the
+schematic to edit its value; the curves and summary stay as they are until you press Reverse Verification,
+which measures the current schematic values, backfills the measurable specification fields and makes them the
+new Forward Design baseline, without synthesizing or snapping anything. See
+<a href="#manual">Manual edits and reverse verification</a>.</p>
 <p>The <b>File</b> menu opens and saves designs and writes reports, pictures, S2P files and SPICE netlists; the
 program also reopens the design you were working on when you last closed it (see
 <a href="#files">Design files and reports</a>). <b>Tools</b> has the diplexer designer and the
@@ -273,7 +283,9 @@ program also reopens the design you were working on when you last closed it (see
     frequencies of resonators.</dd>
   <dt>Schematic</dt><dd>Below the plots. Every element carries a designator (L1, L2 … C1, C2 …, TL1 … for
     transmission lines) and its value. Series elements are labelled above, shunt elements to the right. Ports are
-    marked (1) and (2) with their terminations. Long filters scroll sideways instead of shrinking.</dd>
+    marked (1) and (2) with their terminations. Long filters scroll sideways instead of shrinking.
+    <b>Double-click an element</b> to edit its L/C/TEM values; see
+    <a href="#manual">Manual edits and reverse verification</a>.</dd>
 </dl>
 <p>The status bar shows how long the design took and any problems. Designs are computed in the background,
 one at a time; the window never freezes.</p>
@@ -287,9 +299,10 @@ one at a time; the window never freezes.</p>
   <li><b>Arrows.</b> Frequencies and bandwidth step 1&nbsp;% per click, resonator values 2&nbsp;%, ripple
       0.01&nbsp;dB and Amin 1&nbsp;dB. <kbd>Ctrl</kbd>+click or <kbd>PgUp</kbd>/<kbd>PgDn</kbd> takes ten steps.
       Arrows stop at the ends of a value's usable range.</li>
-  <li><b>Live update.</b> Every change triggers a new design about a tenth of a second later. Most designs
-      take 20–100&nbsp;ms; high-order elliptic and Bessel designs can take a few seconds (the status bar says
-      "Computing…").</li>
+  <li><b>Manual synthesis.</b> Changing inputs refreshes the live order estimate but does not start a
+      new design. Press <b>Forward Design</b> to synthesize; most designs take 20–100&nbsp;ms, and
+      high-order elliptic and Bessel designs can take a few seconds (the status bar says "Computing…").
+      This keeps manual schematic edits intact until you explicitly ask for a new circuit.</li>
   <li><b>Empty means automatic.</b> Fields such as "Edge attenuation" or "Resonator L" show their default
       in grey; leave them empty to use it.</li>
 </ul>
@@ -665,6 +678,50 @@ the nominal part tolerances used to seed the Monte Carlo tab; override L ± / C 
 spreads.</div>
 
 <!-- ================================================================== -->
+<h2 id="manual">Manual edits and reverse verification</h2>
+<p>The bottom of the main window has two buttons: <b>Forward Design</b> and <b>Reverse Verification</b>.
+They separate synthesis from analysis:</p>
+<ul>
+  <li><b>Forward Design</b> reads the specification and synthesizes a new circuit. This is the only step that
+      iterates over the selected E-series and re-tunes components to standard values; it replaces any manual
+      edits. Change the inputs first, then press Forward Design.</li>
+  <li><b>Double-click an element</b> in the schematic to edit its values. An inductor or capacitor branch opens
+      the L and C fields that belong to that branch; a coaxial TEM branch opens the line Z0, its electrical
+      length at f0 and the loading capacitor. The topology is not changed. Values are used exactly as entered:
+      nothing is snapped to an E-series here.</li>
+  <li>After a manual edit, the existing curves, Smith chart, time-domain plots and summary are left untouched so
+      it is clear what they describe. Press <b>Reverse Verification</b> to calculate the characteristics of the
+      current schematic values. It measures the actual band edges at the target edge attenuation (relative to the
+      measured passband peak), the 3&nbsp;dB points, centre frequency and bandwidth for band filters, passband
+      variation, the worst passband return loss and — when the specification defines a stopband — the stopband
+      attenuation at the target stopband frequency. It also uses the current inductor and capacitor Q fields.</li>
+  <li><b>Reverse Verification also updates the specification.</b> It fits the lossless response of the current
+      element values to the Butterworth, Chebyshev and Bessel families that the topology and termination support,
+      and backfills the measurable technical-specification fields: source resistance, cutoff or centre frequency,
+      bandwidth (band filters), passband ripple (Chebyshev/elliptic), edge attenuation and — for elliptic filters —
+      Amin in Amin mode or Fs in Fs mode. For Chebyshev/elliptic circuits the passband ripple is the largest local
+      ripple peak of the lossless passband. Elliptic circuits keep their finite-zero topology; Mask mode is left
+      untouched. The edge-attenuation field is cleared to the native default (3.0103&nbsp;dB for
+      Butterworth/Bessel, the band ripple for Chebyshev/elliptic). If the closest approximation is not decisively
+      better than the current one, the current approximation is kept and the summary says so. If the response
+      cannot supply the required reference crossings, the target fields are left untouched and the summary says
+      so.</li>
+  <li>Those inferred values become the new <b>Forward Design</b> baseline and are written to the design file; the
+      manual circuit itself is unchanged. Reverse Verification still never synthesizes, re-tunes or snaps
+      anything. Fields that describe the current circuit — response type, circuit, order, termination, even type,
+      resonator, TEM length, edge/end options and elliptic stopband mode — follow the circuit. Q, E-series/tolerance
+      and order-estimate settings stay as currently selected. Approximation fitting and specification inference use
+      the lossless element values, because the target prototype is independent of component Q; the plotted
+      response, measured band edges and summary still use the Q fields. When Q is active the summary notes this
+      distinction.</li>
+</ul>
+<p>Design files store the current circuit, the last forward or reverse state and — after Reverse Verification —
+the updated target specification and measured report. Reopening a file keeps manual component values and those
+inferred targets; if you saved after editing but before pressing Reverse Verification, the schematic is kept and
+the window asks you to verify it. Files written by older versions do not contain a circuit: open them, check the
+specification and press Forward Design to synthesize.</p>
+
+<!-- ================================================================== -->
 <h2 id="montecarlo">Monte Carlo tolerance analysis</h2>
 <figure><img src="img/monte_carlo.png" alt="Monte Carlo tab"><figcaption>500 runs of a 7th-order Chebyshev lowpass with
 5&nbsp;% inductors and capacitors: the shaded bands show the lowest and highest S21 and S11 over all runs.</figcaption></figure>
@@ -703,11 +760,14 @@ included: wind slightly long and trim by spreading or squeezing the turns.</p>
 <!-- ================================================================== -->
 <h2 id="files">Design files and reports</h2>
 <dl class="kv">
-  <dt>Open / Save</dt><dd><b>File → Save design</b> (<kbd>Ctrl</kbd>+<kbd>S</kbd>) writes the whole specification to a
-    <code>.vfil</code> file, together with the order-estimate inputs, the plot range, the markers and the Monte Carlo
-    settings; <b>File → Open design</b> (<kbd>Ctrl</kbd>+<kbd>O</kbd>) reads it back. The file is plain JSON, so it
-    can be read or compared as text. The title bar shows the file name.</dd>
-  <dt>Last design</dt><dd>When you close VektorFIL it remembers the design on screen and opens with it next time.</dd>
+  <dt>Open / Save</dt><dd><b>File → Save design</b> (<kbd>Ctrl</kbd>+<kbd>S</kbd>) writes the whole specification —
+    including any target values backfilled by Reverse Verification — together with the current schematic values,
+    forward/reverse state, reverse report, the order-estimate inputs, the plot range, the markers and the Monte
+    Carlo settings; <b>File → Open design</b> (<kbd>Ctrl</kbd>+<kbd>O</kbd>) reads it back from the <code>.vfil</code> file. The file is plain JSON,
+    so it can be read or compared as text. The title bar shows the file name. Older files without a saved circuit
+    still open; synthesize them with <b>Forward Design</b>.</dd>
+  <dt>Last design</dt><dd>When you close VektorFIL it remembers the design on screen (including manual component
+    edits) and restores it next time, without running a new synthesis.</dd>
   <dt>Report</dt><dd><b>File → Export report (PDF)</b> writes the summary, the response plot, the schematic and the
     element list to a PDF, ready to file or send.</dd>
   <dt>Picture</dt><dd><b>File → Save picture (PNG)</b> saves the plots and the schematic as they are on screen.</dd>

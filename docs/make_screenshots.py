@@ -34,7 +34,9 @@ def settle(w, timeout=60):
         app.processEvents(QEventLoop.AllEvents, 30)
         time.sleep(0.01)
         m = w.statusBar().currentMessage()
-        if not w.timer.isActive() and ("designed" in m or "Cannot" in m or "Diplexer" in m):
+        timer = getattr(w, "timer", None)
+        busy = bool(getattr(w, "_designing", False)) or bool(timer and timer.isActive())
+        if not busy and ("designed" in m or "Cannot" in m or "Diplexer" in m):
             return m
     return "TIMEOUT"
 
@@ -48,7 +50,7 @@ def setup(w, ftype="Lowpass", shape="Chebyshev", sub=None, order=5, fc="100", bw
     w.e_bw.setText(bw)
     w.e_ripple.setValue(ripple)
     w.statusBar().showMessage("")
-    w.schedule()
+    w.forward_design()
     msg = settle(w)
     w.tabs.setCurrentIndex(tab)
     app.processEvents()
@@ -76,7 +78,8 @@ def shot(w, name):
 w = FilterWindow()
 w.resize(1440, 980)  # widened per shot when a schematic does not fit
 w.show()
-settle(w)
+# Forward design is manual now; setup() below presses it for the first shot.
+# (No automatic initial design.)
 
 CAP = "Shunt resonators, capacitive coupling"
 COAX = "Coaxial resonators, capacitive coupling"
@@ -93,7 +96,7 @@ shot(w, "bandpass_tumbular")
 setup(w, "Bandpass", "Chebyshev", "Tubular", 5, "100", "20", ripple=0.1)
 w.chk_coils.setChecked(True)
 w.e_res.setText("800")
-w.schedule()
+w.forward_design()
 settle(w)
 shot(w, "bandpass_endcoils")
 w.chk_coils.setChecked(False)

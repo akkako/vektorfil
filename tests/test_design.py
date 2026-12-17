@@ -26,6 +26,23 @@ def test_chebyshev_lowpass_example():
     assert count(r) == (4, 3)
 
 
+@pytest.mark.parametrize("spec", [
+    FilterSpec(ftype="Lowpass", shape="Chebyshev", order=5, fc=100e6),
+    FilterSpec(ftype="Highpass", shape="Chebyshev", order=5, fc=100e6),
+    FilterSpec(ftype="Bandpass", shape="Chebyshev", subtype="Shunt resonators, capacitive coupling",
+               order=5, fc=100e6, bw=5e6, resonator=1e-9),
+    FilterSpec(ftype="Lowpass", shape="Chebyshev, singly terminated", subtype=SHUNT_FIRST,
+               order=5, fc=100e6),
+    FilterSpec(ftype="Lowpass", shape="Chebyshev", order=5, fc=100e6,
+               std_series_l="E24", std_series_c="E96", std_tol_l=5, std_tol_c=1),
+])
+def test_title_for_matches_design(spec):
+    from vektorfil.filters.design import title_for
+
+    r = design(spec)
+    assert title_for(r.spec, r.info) == r.ladder.title
+
+
 @pytest.mark.parametrize("shape,aa", [("Butterworth", 1.0), ("Chebyshev", 3.0), ("Bessel", 6.0)])
 @pytest.mark.parametrize("ftype", ["Lowpass", "Highpass"])
 def test_attenuation_at_cutoff(shape, aa, ftype):

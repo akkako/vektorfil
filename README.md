@@ -3,8 +3,9 @@
 by Pieter Ibelings
 
 An educational RF filter design tool.  The goal: a simple, interactive workflow -- pick
-a filter, type values, see the schematic and response update live -- on top of a real
-network-synthesis engine rather than tables.
+a filter, type values, press **Forward Design** to synthesize the circuit, edit components
+directly on the schematic, and press **Reverse Verification** to measure the response --
+on top of a real network-synthesis engine rather than tables.
 
 VektorFIL was created from scratch by Pieter Ibelings with the help of Claude (Anthropic's
 AI assistant).  Everything is written from published theory (see *References*); no code or
@@ -134,10 +135,33 @@ are the building blocks of diplexers and multiplexers.
 
 Options: edge attenuation, elliptic by Amin, Fs or a stepped stopband mask, end coils for a
 wider tubular range, component Q, a live order estimate.  Extras: independent
-inductor/capacitor E-series and tolerances (E12/E24/E48/E96 with automatic snap-and-retune),
+inductor/capacitor E-series and tolerances (E12/E24/E48/E96 with forward-design
+snap-and-retune), manual **Forward Design** and **Reverse Verification** buttons,
+double-click component editing with the response measured from the schematic values,
 exact band edges for coupled-resonator filters, plot markers, Smith chart, step and impulse
-response, Monte Carlo tolerance analysis, an air-core coil calculator, design files, PDF
-reports, SPICE and Touchstone (.s2p) export.
+response, Monte Carlo tolerance analysis, an air-core coil calculator, design files that
+keep manual component changes, PDF reports, SPICE and Touchstone (.s2p) export.
+
+The bottom **Forward Design** button is the only step that synthesizes a new circuit and
+applies E-series matching. Double-click an element in the schematic to change its value:
+the existing curves and summary stay as they are until you press **Reverse Verification**,
+which measures the current schematic values (using the component Q fields) without
+synthesizing or snapping anything. Reverse Verification also re-identifies the
+approximation from the response and backfills the measurable specification fields from
+the current schematic: source resistance, cutoff or centre frequency, bandwidth, ripple,
+edge attenuation and — for elliptic filters — Amin or Fs. Edge attenuation is reset to
+its native default (3.0103 dB for Butterworth/Bessel, the band ripple for
+Chebyshev/elliptic). Elliptic circuits keep their finite-zero topology; Mask mode is left
+untouched. If the best approximation is not
+decisively better than the current one, the current approximation is kept and the summary
+says so. The inferred values become the new Forward Design baseline and are written to the
+design file. Specification inference uses the lossless element values, because the target
+prototype is independent of component Q; the plotted response, measured band edges and
+summary still use the Q fields, and a note says so while Q is active. Structural settings
+follow the current circuit; Q, E-series/tolerance and the order-estimate helper stay as
+currently selected. Design files store the current circuit, so manual edits survive
+closing and reopening the program; design files written by older versions have no stored
+circuit and are synthesized with Forward Design after opening.
 
 ## Code map
 
@@ -165,13 +189,18 @@ vektorfil/
     stdvalues.py         E-series grids and snap-and-retune, independently for L and C
     diplexer.py          lowpass/highpass diplexer from singly terminated channels
     project.py           design files (.vfil, JSON)
-  analysis/              tools that work on a finished design (plain numpy)
+  analysis/              tools that work on a finished design (numpy/scipy, no synthesis)
     montecarlo.py        component-tolerance spread of the response
     timedomain.py        step and impulse response by inverse FFT
     coil.py              single-layer air-core coils (Wheeler 1982)
+    reverse.py           measured band edges, 3 dB points, passband variation, return
+                         loss and stopband attenuation of the schematic values
+    identify.py          fits Butterworth/Chebyshev/Bessel to a lossless response and
+                         measures passband ripple for Reverse Verification's backfill
   gui/
-    filter_window.py     main window (PySide6 / Qt), live recompute in a worker thread,
-                         markers, design files, menus, About box, --selftest
+    filter_window.py     main window (PySide6 / Qt), manual Forward Design in a worker
+                         thread, Reverse Verification, double-click editing, markers,
+                         design files, menus, About box, --selftest
     diplexer_window.py   diplexer designer (Tools -> Diplexer...)
     schematic.py         schematic drawing with measured, non-overlapping labels
     smith.py             Smith chart of S11
