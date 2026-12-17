@@ -1,8 +1,10 @@
-# Tests on Windows, macOS and Linux, and the release builds for all three platforms.
+# Tests and release builds for Windows and Linux, plus GitHub release publishing.
+# The macOS tests, Apple-silicon build and attachment to the release live in macos.yml,
+# so a GitHub-hosted macOS runner outage cannot hold up the Windows/Linux packages.
 #
-#   push to main or i18n_zh_cn: tests, platform builds and workflow artifacts
-#   push a version tag (v*): tests, platform builds and a published GitHub release
-#   manual run: tests and platform builds only
+#   push to main or i18n_zh_cn: tests, Windows/Linux builds and workflow artifacts
+#   push a version tag (v*): tests, builds and a published GitHub release
+#   manual run: tests and builds only
 #
 # A version tag must be v<__version__>; the release job checks this before publishing.
 # The Windows installer and portable zip come from tools/build_windows.py.  Inno Setup
@@ -33,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, macos-15, windows-latest]
+        os: [ubuntu-22.04, windows-latest]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -60,8 +62,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15          # Apple silicon
-            name: macos-arm64
           - os: ubuntu-22.04      # oldest supported glibc: runs on Ubuntu 22.04+, Debian 12+ ...
             name: linux-x86_64
     steps:
@@ -148,7 +148,7 @@ jobs:
           pattern: VektorFIL-*
           path: release-assets
           merge-multiple: true
-      - name: Publish release and upload platform packages
+      - name: Publish release and upload Windows/Linux packages
         run: |
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"

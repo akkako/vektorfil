@@ -46,9 +46,10 @@ VektorFIL/VektorFIL
 If Qt reports a missing "xcb" plugin, install `libxcb-cursor0` (Ubuntu/Debian) or
 `xcb-util-cursor` (Fedora).
 
-The Windows, macOS and Linux release builds are made and self-tested by GitHub Actions
-(`.github/workflows/build.yml`); every push runs the tests on all three systems, and a
-version tag publishes the release with all platform packages.
+The Windows and Linux release builds and release publishing are made by GitHub Actions
+(`.github/workflows/build.yml`); the Apple-silicon macOS package is tested, built and
+attached to the same release by `.github/workflows/macos.yml`. The Windows/Linux tests run
+on every push; macOS tests and builds run for release tags and can be dispatched manually.
 
 ## Running from source
 
@@ -92,8 +93,17 @@ compiled as part of the same command. Qt Linguist or any text editor can be used
 
 ## Making a release
 
-Releases are built and published by GitHub Actions when a version tag is pushed. A branch
-push only runs the tests and keeps the build outputs as workflow artifacts.
+Releases are built and published by GitHub Actions when a version tag is pushed. Two
+workflows run from the tag:
+
+- `.github/workflows/build.yml` tests Windows and Linux, builds their packages and creates
+  (or updates) the GitHub release.
+- `.github/workflows/macos.yml` tests and builds the Apple-silicon macOS package and
+  attaches it to that release. If a GitHub-hosted macOS runner is unavailable, use
+  **Actions → macOS → Run workflow** with the release tag to retry later.
+
+A branch push runs the Windows/Linux tests and builds and keeps their outputs as workflow
+artifacts.
 
 1. **Version**: set `__version__` in `vektorfil/__init__.py` (for example `1.2.0`), run the
    tests, commit on `main` and push. The tag must be `v` followed by that version.
@@ -106,18 +116,20 @@ push only runs the tests and keeps the build outputs as workflow artifacts.
    git push origin v1.2.0
    ```
 
-4. **What runs**: `.github/workflows/build.yml` runs the tests on Windows, macOS and Linux.
-   It then builds, self-tests and uploads:
+4. **Packages**:
    - Windows: `VektorFIL-1.2.0-setup.exe` (Inno Setup, current-user install) and
-     `VektorFIL-1.2.0-windows.zip` (portable);
-   - macOS (Apple silicon): `VektorFIL-1.2.0-macos-arm64.zip`;
-   - Linux (x86-64): `VektorFIL-1.2.0-linux-x86_64.tar.gz`.
+     `VektorFIL-1.2.0-windows.zip` (portable), from `build.yml`;
+   - Linux (x86-64): `VektorFIL-1.2.0-linux-x86_64.tar.gz`, from `build.yml`;
+   - macOS (Apple silicon): `VektorFIL-1.2.0-macos-arm64.zip`, from `macos.yml` and
+     attached to the same release.
 
-   The final job checks that the tag matches `__version__`, creates (or updates) the GitHub
-   release, attaches all platform packages and uses the versioned notes file when present.
-   The Windows runner installs Inno Setup automatically if it is not already there. Branch
-   pushes and manual runs keep the same packages as workflow artifacts without publishing a
-   release.
+   The Build release job checks that the tag matches `__version__` and creates (or updates)
+   the release with its versioned notes. The macOS workflow checks the same tag/version,
+   waits for the release if it finishes first, then uploads its package. The Windows runner
+   installs Inno Setup automatically if it is not already there. To add a macOS package
+   later, open **Actions → macOS → Run workflow**, enter the release tag, and run it. Branch
+   pushes and manual Build runs keep their outputs as workflow artifacts without publishing
+   a release.
 
 The build scripts can still be run locally: `tools/build_windows.py` on Windows (PyInstaller
 and Inno Setup 6; set `VEKTORFIL_BUILD` to change the output folder, which defaults to
@@ -226,8 +238,8 @@ tools/                   release tooling: build_windows.py (Windows installer an
                          build_unix.py (macOS app / Linux archive), requirements-build.txt
                          (pinned versions), collect_licenses.py, make_icon.py,
                          update_translations.py (refresh and compile the Qt catalogues)
-.github/workflows/       build.yml: tests, release builds on all three platforms and
-                         tag-driven GitHub release publishing
+.github/workflows/       build.yml: Windows/Linux tests, builds and tag publishing;
+                         macos.yml: macOS tests/build and attachment to the release
 installer/               Inno Setup script for the Windows installer
 assets/                  program icon
 _ref/                    reference material: S/FILSYN downloads, extracted manual text,
