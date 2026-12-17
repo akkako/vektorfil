@@ -207,7 +207,7 @@ VektorFIL/VektorFIL</pre>
   <dt><span class="step">2</span> 逼近（Approximation）</dt><dd>巴特沃斯、切比雪夫、贝塞尔或椭圆，可选择<b>单端接（singly terminated）</b>。对于偶数阶椭圆滤波器，还可选择 <b>C 型</b>（等端接）或 <b>B 型</b>（不等端接）。</dd>
   <dt><span class="step">3</span> 电路（Circuit）</dt><dd>滤波器的构建方式：列表中提供当前响应类型和逼近方式下存在的电路。</dd>
   <dt><span class="step">4</span> 技术规格（Specification）</dt><dd>阻抗、频率、阶数（并实时估计所需阶数）、纹波、边缘衰减、椭圆阻带，以及耦合滤波器的谐振器设置。详见<a href="#settings">技术规格</a>。</dd>
-  <dt><span class="step">5</span> 元件（Components）</dt><dd>仿真中使用的标准元件值与元件 Q 值。</dd>
+  <dt><span class="step">5</span> 元件（Components）</dt><dd>电感与电容各自的 E 系列和容差，以及仿真中使用的元件 Q 值。</dd>
 </dl>
 <p>五个步骤下方有一段摘要描述结果：输出电阻、频带边缘、阻带、谐振器范围以及任何警告。</p>
 <p><b>文件（File）</b>菜单用于打开和保存设计，并可写出报告、图片、S2P 文件和 SPICE 网表；程序还会在下次启动时重新打开你上次关闭时正在处理的设计（参见<a href="#files">设计文件与报告</a>）。<b>工具（Tools）</b>菜单包含双工器设计器和<a href="#coil">空芯线圈</a>计算器。</p>
@@ -268,7 +268,7 @@ VektorFIL/VektorFIL</pre>
   <dt>谐振器 L / C / 线 Z0（Resonator L / C / line Z0）</dt><dd>仅适用于耦合谐振器带通电路；参见<a href="#coupled">耦合谐振器带通</a>。</dd>
   <dt>精确频带边缘（Exact band edges）</dt><dd>仅适用于耦合电路；见下文。</dd>
 </dl>
-<p>在 <b><span class="step">5</span> 元件（Components）</b>下，<b>取值（Values）</b>可选择理想值，或 5&nbsp;%（E24）、2&nbsp;%（E48）、1&nbsp;%（E96）标准值（参见<a href="#stdvalues">标准元件值</a>）；<b>电感 Q（Inductor Q）</b>和<b>电容 Q（Capacitor Q）</b>用于加入损耗（参见<a href="#q">元件 Q</a>）。</p>
+<p>在 <b><span class="step">5</span> 元件（Components）</b>下，可分别为电感和电容选择 <b>E 系列</b>（理想、E12、E24、E48 或 E96）和<b>容差</b>（参见<a href="#stdvalues">标准元件值</a>）；容差也会作为蒙特卡洛选项卡的初始值。<b>电感 Q（Inductor Q）</b>和<b>电容 Q（Capacitor Q）</b>用于加入损耗（参见<a href="#q">元件 Q</a>）。</p>
 <figure><img src="img/lowpass_elliptic.png" alt="7 阶椭圆低通"><figcaption>一个 Amin&nbsp;=&nbsp;60&nbsp;dB 的 7 阶椭圆低通：串联臂中的三个并联谐振器（陷波器）产生陷波；摘要列出了阻带边缘和各零点频率。</figcaption></figure>
 
 <!-- ================================================================== -->
@@ -426,8 +426,8 @@ VektorFIL/VektorFIL</pre>
 
 <!-- ================================================================== -->
 <h2 id="stdvalues">标准元件值</h2>
-<figure><img src="img/standard_values.png" alt="标准元件值"><figcaption>一个采用 5&nbsp;%（E24）标准值的 7 阶椭圆低通。理想响应为虚线；摘要报告标准值设计偏离理想响应的程度。</figcaption></figure>
-<p>在 <b><span class="step">5</span> 元件（Components）→ 取值（Values）</b>下选择 5&nbsp;%（E24）、2&nbsp;%（E48）或 1&nbsp;%（E96）。把每个元件都舍入到最近的标准值往往会破坏响应，尤其是通带纹波。VektorFIL 则自动执行手工设计中会做的事：</p>
+<figure><img src="img/standard_values.png" alt="标准元件值"><figcaption>一个采用 E24 标准值和 5&nbsp;% 容差的 7 阶椭圆低通。理想响应为虚线；摘要报告标准值设计偏离理想响应的程度。</figcaption></figure>
+<p>在 <b><span class="step">5</span> 元件（Components）</b>下，分别为电感和电容选择 <b>E 系列</b>和<b>容差</b>。<em>理想</em>表示该元件类型不受标准值约束；E12、E24、E48、E96 会将该类型元件的取值贴合到相应标准值网格。容差选择还会初始化蒙特卡洛选项卡，之后仍可在该选项卡中修改 L ± / C ± 来试算其它散布。把每个元件都舍入到最近的标准值往往会破坏响应，尤其是通带纹波。VektorFIL 则自动执行手工设计中会做的事：</p>
 <ol>
   <li>把已经最接近标准值的元件固定下来，保持不变；</li>
   <li>重新调谐其余自由元件，使响应尽可能接近理想响应；</li>
@@ -435,7 +435,7 @@ VektorFIL/VektorFIL</pre>
   <li>最后尝试将每个元件向上或向下移动一个标准档位，并保留任何有改善的改动。</li>
 </ol>
 <p>如果直接舍入碰巧效果更好，就采用直接舍入。摘要会给出通带内相对理想响应的最大偏差，对椭圆滤波器还会说明阻带比 Amin 低多少。5&nbsp;% 下的典型结果：7 阶切比雪夫低通与理想响应相差 0.07&nbsp;dB 以内（直接舍入为 0.5&nbsp;dB）。</p>
-<div class="warn"><b>局限性。</b>窄带耦合滤波器在 5&nbsp;% 下很难贴合：它们的小耦合电容会落在标准档位之间，匹配可能需要几秒钟。实际元件的容差是另一个问题。</div>
+<div class="warn"><b>局限性。</b>窄带耦合滤波器在 E24（5&nbsp;%）下很难贴合：它们的小耦合电容会落在标准档位之间，匹配可能需要几秒钟。元件容差选择会作为蒙特卡洛选项卡的初始值；仍可在该选项卡中覆盖 L ± / C ± 以尝试其它散布。</div>
 
 <!-- ================================================================== -->
 <h2 id="montecarlo">蒙特卡洛容差分析</h2>
@@ -443,7 +443,7 @@ VektorFIL/VektorFIL</pre>
 <p>实际元件并不精确。“蒙特卡洛（Monte Carlo）”选项卡会用每个电感和电容的随机偏差多次构建设计，并显示响应散布的范围：</p>
 <ul>
   <li><b>运行次数（Runs）</b>：随机版本的数量（200 次很快；几千次可得到更平滑的阴影带）。</li>
-  <li><b>L ±</b> 和 <b>C ±</b>：以百分比表示的容差。</li>
+  <li><b>L ±</b> 和 <b>C ±</b>：以百分比表示的容差，初始值来自元件的容差选择（可在此修改以测试其它散布）。</li>
   <li><b>均匀分布（Uniform）</b>：数值在容差范围内的任意位置等概率出现（一种偏悲观的观点）。<b>高斯分布（Gaussian）</b>：正态分布，以容差作为三倍标准差，更接近量产元件的实际散布。</li>
 </ul>
 <p>点击<b>运行（Run）</b>。图中显示标称 S21 和 S11，以及各频率处所有运行中最低值与最高值之间的阴影带；图上方的文字给出所有运行中最差的通带损耗和回波损耗。传输线谐振器保持其传输线不变，只有加载电容变化。仿真包含元件 Q。新的设计会清除结果，因为结果属于旧设计。</p>
@@ -560,7 +560,7 @@ VektorFIL/VektorFIL</pre>
   <dt>Amin</dt><dd>椭圆滤波器的最小阻带衰减。</dd>
   <dt>边缘衰减（Edge attenuation）</dt><dd>截止频率处的衰减（常记为 A<sub>a</sub>），即截止频率的定义方式。</dd>
   <dt>位号（Designator）</dt><dd>原理图和列表中的元件名称：L1、C3、TL2。</dd>
-  <dt>E24 / E48 / E96</dt><dd>每十倍频程分别有 24、48、96 个值的标准值系列（对应 5、2、1&nbsp;% 容差）。</dd>
+  <dt>E12 / E24 / E48 / E96</dt><dd>每十倍频程分别有 12、24、48、96 个值的标准值系列（传统上对应 10、5、2、1&nbsp;% 容差；本工具中容差可独立选择）。</dd>
   <dt>g 值（g-values）</dt><dd>归一化低通原型（1&nbsp;Ω、1&nbsp;rad/s）的元件值，供内部使用。</dd>
   <dt>倒相器（Inverter）</dt><dd>一种把阻抗变换为其倒数（带缩放）的网络；此处用单个电容实现，其负的相邻元件被吸收到谐振器中。</dd>
   <dt>回波损耗（Return loss）</dt><dd>−20&nbsp;log|S11|；数值越高表示匹配越好。</dd>

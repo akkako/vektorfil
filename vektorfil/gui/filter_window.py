@@ -26,9 +26,10 @@ from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QButtonGroup, QCh
 
 from vektorfil import __version__, app_paths, i18n
 from vektorfil.analysis import timedomain
-from vektorfil.filters import (SERIES_NAMES, SHUNT_FIRST, TYPES, FilterSpec, approximation_label, auto_freqs,
-                              canonical_subtype, design, estimate_orders, project, resonator_unit,
-                              response_label, series_label, subtypes, subtype_label)
+from vektorfil.filters import (SERIES_NAMES, TOLERANCES, SHUNT_FIRST, TYPES, FilterSpec, approximation_label,
+                              auto_freqs, canonical_subtype, design, estimate_orders, legacy_std_series, project,
+                              resonator_unit, response_label, series_label, std_selection, subtypes,
+                              subtype_label)
 from vektorfil.filters.design import SINGLE, format_mask, parse_mask
 from vektorfil.gui.montecarlo_tab import MonteCarloTab
 from vektorfil.gui.plotstyle import C_EXTRA, C_IDEAL, C_S11, C_S21, faded, new_plot
@@ -506,16 +507,27 @@ class FilterWindow(QMainWindow):
 
         # 5  Components: rows in the same form, so its fields line up with section 4
         form.addRow(self._heading(5, self.tr("Components")))
-        self.c_std = DataComboBox()
-        for name in SERIES_NAMES:
-            self.c_std.addItem(series_label(name), name)
+        self.c_std_l = DataComboBox()
+        self.c_std_c = DataComboBox()
+        for combo in (self.c_std_l, self.c_std_c):
+            for name in SERIES_NAMES:
+                combo.addItem(series_label(name), name)
+        self.c_tol_l = DataComboBox()
+        self.c_tol_c = DataComboBox()
+        for combo in (self.c_tol_l, self.c_tol_c):
+            for tol in TOLERANCES:
+                combo.addItem(f"{tol:g}%", float(tol))
+            combo.setCurrentIndex(combo.findData(5.0))
         self.chk_retune = QCheckBox(self.tr("Re-tune others while snapping"))
         self.chk_retune.setChecked(True)
         self.e_ql = QLineEdit("")
         self.e_qc = QLineEdit("")
         self.e_ql.setPlaceholderText(self.tr("lossless"))
         self.e_qc.setPlaceholderText(self.tr("lossless"))
-        form.addRow(self.tr("Values"), self.c_std)
+        form.addRow(self.tr("Inductor E-series"), self.c_std_l)
+        form.addRow(self.tr("Inductor tolerance"), self.c_tol_l)
+        form.addRow(self.tr("Capacitor E-series"), self.c_std_c)
+        form.addRow(self.tr("Capacitor tolerance"), self.c_tol_c)
         form.addRow(self.chk_retune)
         form.addRow(self.tr("Inductor Q"), self.e_ql)
         form.addRow(self.tr("Capacitor Q"), self.e_qc)
@@ -555,7 +567,10 @@ class FilterWindow(QMainWindow):
         self.s_order.valueChanged.connect(self.schedule)
         for c in (self.chk_edges, self.chk_coils, self.chk_retune):
             c.toggled.connect(self.schedule)
-        self.c_std.currentIndexChanged.connect(self.schedule)
+        for c in (self.c_std_l, self.c_std_c):
+            c.currentIndexChanged.connect(self.schedule)
+        for c in (self.c_tol_l, self.c_tol_c):
+            c.currentIndexChanged.connect(self._std_tolerance_changed)
         for e in (self.e_est_f, self.e_est_a):
             e.textChanged.connect(self.est_timer.start)
         for e in (self.e_f1, self.e_f2):
@@ -895,6 +910,10 @@ class FilterWindow(QMainWindow):
         res_val = None
         if ru and self.e_res.text().strip():
             res_val = self.e_res.value()
+        series_l = self.c_std_l.currentData() or "Ideal"
+        series_c = self.c_std_c.currentData() or "Ideal"
+        tol_l = float(self.c_tol_l.currentData() or 5.0)
+        tol_c = float(self.c_tol_c.currentData() or 5.0)
         return FilterSpec(
             ftype=TYPES[self.type_group.checkedId()],
             shape=self.current_shape(),
@@ -918,7 +937,11 @@ class FilterWindow(QMainWindow):
             even_type=self.c_even.currentData() or "C",
             q_l=opt(self.e_ql),
             q_c=opt(self.e_qc),
-            std_series=self.c_std.currentData() or "Ideal",
+            std_series=legacy_std_series(series_l, series_c, tol_l, tol_c),
+            std_series_l=series_l,
+            std_series_c=series_c,
+            std_tol_l=tol_l,
+            std_tol_c=tol_c,
             std_retune=self.chk_retune.isChecked(),
         )
 
@@ -953,6 +976,17 @@ class FilterWindow(QMainWindow):
         self.timer.start()
         self.est_timer.start()
 
+    def _std_tolerance_changed(self, *_):
+        """A component-value tolerance also seeds the Monte Carlo tolerance fields."""
+        self._sync_mc_tolerances()
+        self.schedule()
+
+    def _sync_mc_tolerances(self):
+        tab = getattr(self, "mc_tab", None)
+        if tab is not None:
+            tab.set_tolerances(self.c_tol_l.currentData() or 5.0,
+                               self.c_tol_c.currentData() or 5.0)
+
     def _launch(self):
         """Start a design job for the current inputs (called by the debounce timer)."""
         try:
@@ -966,7 +1000,8 @@ class FilterWindow(QMainWindow):
         job = DesignJob(self.gen, spec)
         job.signals.done.connect(self._done)
         job.signals.failed.connect(self._failed)
-        self.statusBar().showMessage(self.tr("Matching standard values…") if spec.std_series != "Ideal"
+        matching = any(series != "Ideal" for series in std_selection(spec)[:2])
+        self.statusBar().showMessage(self.tr("Matching standard values…") if matching
                                      else self.tr("Computing…"))
         self.pool.start(job)
 
@@ -1045,7 +1080,8 @@ class FilterWindow(QMainWindow):
             st = inf["std"]
             row = self.tr("Standard values {series} ({method}): passband within "
                           "<b>{pass_dev:.3f} dB</b> of ideal").format(
-                series=series_label(st["series"]), method=st["method"], pass_dev=st["pass_dev_db"])
+                series=st.get("label") or series_label(st["series"]), method=st["method"],
+                pass_dev=st["pass_dev_db"])
             if st["stop_short_db"] > 0.01:
                 row += self.tr(", stopband short by <b>{stop_short:.2f} dB</b>").format(
                     stop_short=st["stop_short_db"])
@@ -1249,10 +1285,19 @@ class FilterWindow(QMainWindow):
         self.chk_coils.setChecked(spec.end_coils)
         self.e_ql.setText("" if spec.q_l is None else f"{spec.q_l:g}")
         self.e_qc.setText("" if spec.q_c is None else f"{spec.q_c:g}")
-        std_index = self.c_std.findData(spec.std_series)
-        if std_index >= 0:
-            self.c_std.setCurrentIndex(std_index)
+        series_l, series_c, tol_l, tol_c = std_selection(spec)
+        for combo, value in ((self.c_std_l, series_l), (self.c_std_c, series_c)):
+            i = combo.findData(value)
+            if i >= 0:
+                combo.setCurrentIndex(i)
+        for combo, value in ((self.c_tol_l, tol_l), (self.c_tol_c, tol_c)):
+            i = combo.findData(value)
+            if i < 0:
+                combo.addItem(f"{value:g}%", float(value))
+                i = combo.count() - 1
+            combo.setCurrentIndex(i)
         self.chk_retune.setChecked(spec.std_retune)
+        self._sync_mc_tolerances()
         self.e_res.setText("" if spec.resonator is None else f"{spec.resonator / self.e_res.unit_mult:.6g}")
         view = view or {}
         est = view.get("order_estimate")

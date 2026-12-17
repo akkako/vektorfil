@@ -100,3 +100,32 @@ def test_markers_outside_the_plot_range_are_dropped():
     assert w.markers == [50e6, 100e6]
     assert "5 GHz" not in w.mark_box.textItem.toPlainText()
     w.close()
+
+
+def test_component_value_selectors_are_split_and_independent():
+    from vektorfil.filters import FilterSpec
+    from vektorfil.gui.filter_window import FilterWindow
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    w = FilterWindow()
+    w.show()
+    try:
+        assert w.c_std_l.findData("E12") >= 0 and w.c_std_c.findData("E12") >= 0
+        assert w.c_tol_l.findData(10.0) >= 0 and w.c_tol_c.findData(10.0) >= 0
+        assert w.c_tol_l.currentData() == w.c_tol_c.currentData() == 5.0
+        w.c_std_l.setCurrentIndex(w.c_std_l.findData("E24"))
+        w.c_std_c.setCurrentIndex(w.c_std_c.findData("E96"))
+        w.c_tol_l.setCurrentIndex(w.c_tol_l.findData(2.0))
+        w.c_tol_c.setCurrentIndex(w.c_tol_c.findData(1.0))
+        assert w.mc_tab.e_tol_l.value() == 2.0
+        assert w.mc_tab.e_tol_c.value() == 1.0
+        spec = w.spec()
+        assert (spec.std_series_l, spec.std_series_c) == ("E24", "E96")
+        assert (spec.std_tol_l, spec.std_tol_c) == (2.0, 1.0)
+        assert spec.std_series == "Ideal"       # mixed settings have no legacy single value
+        # A file from the old single-selector UI populates both sides.
+        w.apply_spec(FilterSpec(shape="Chebyshev", order=5, fc=100e6, std_series="2% (E48)"))
+        assert w.c_std_l.currentData() == "E48" and w.c_std_c.currentData() == "E48"
+        assert w.c_tol_l.currentData() == 2.0 and w.c_tol_c.currentData() == 2.0
+    finally:
+        w.close()

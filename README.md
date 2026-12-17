@@ -133,11 +133,11 @@ Singly terminated filters (source resistance on one side, the other end open or 
 are the building blocks of diplexers and multiplexers.
 
 Options: edge attenuation, elliptic by Amin, Fs or a stepped stopband mask, end coils for a
-wider tubular range, component Q, a live order estimate.  Extras: standard component values
-(E24/E48/E96 with automatic snap-and-retune), exact band edges for coupled-resonator
-filters, plot markers, Smith chart, step and impulse response, Monte Carlo tolerance
-analysis, an air-core coil calculator, design files, PDF reports, SPICE and Touchstone
-(.s2p) export.
+wider tubular range, component Q, a live order estimate.  Extras: independent
+inductor/capacitor E-series and tolerances (E12/E24/E48/E96 with automatic snap-and-retune),
+exact band edges for coupled-resonator filters, plot markers, Smith chart, step and impulse
+response, Monte Carlo tolerance analysis, an air-core coil calculator, design files, PDF
+reports, SPICE and Touchstone (.s2p) export.
 
 ## Code map
 
@@ -162,7 +162,7 @@ vektorfil/
   filters/               the interactive design layer
     design.py            FilterSpec -> design() -> DesignResult (ladder + info); circuit
                          names; stepped stopband masks; order estimate
-    stdvalues.py         E-series values, snapping with re-tuning
+    stdvalues.py         E-series grids and snap-and-retune, independently for L and C
     diplexer.py          lowpass/highpass diplexer from singly terminated channels
     project.py           design files (.vfil, JSON)
   analysis/              tools that work on a finished design (plain numpy)

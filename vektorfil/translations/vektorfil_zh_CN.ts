@@ -122,167 +122,167 @@
 <context>
     <name>Design</name>
     <message>
-        <location filename="../filters/design.py" line="257"/>
+        <location filename="../filters/design.py" line="293"/>
         <source>cannot read mask segment &apos;{part}&apos; (use start-stop:dB)</source>
         <translation>无法读取模板段“{part}”（格式应为 start-stop:dB）</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="263"/>
+        <location filename="../filters/design.py" line="299"/>
         <source>enter at least one mask segment, e.g. 125-200:40</source>
         <translation>请至少输入一个模板段，例如 125-200:40</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="278"/>
+        <location filename="../filters/design.py" line="314"/>
         <source>enter a stopband mask, e.g. 125-200:40, 200-:70</source>
         <translation>请输入阻带模板，例如 125-200:40, 200-:70</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="291"/>
+        <location filename="../filters/design.py" line="327"/>
         <source>a mask segment may not span the passband</source>
         <translation>模板段不得跨越通带</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="294"/>
+        <location filename="../filters/design.py" line="330"/>
         <source>the mask reaches into the passband</source>
         <translation>模板进入了通带</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="317"/>
+        <location filename="../filters/design.py" line="353"/>
         <source>Elliptic filters need order 3 or more</source>
         <translation>椭圆滤波器至少需要 3 阶</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="323"/>
+        <location filename="../filters/design.py" line="359"/>
         <source>The stopband frequency must lie in the stopband</source>
         <translation>阻带频率必须位于阻带内</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="326"/>
+        <location filename="../filters/design.py" line="362"/>
         <source>unknown shape {shape}</source>
         <translation>未知的逼近方式：{shape}</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="335"/>
+        <location filename="../filters/design.py" line="371"/>
         <source>attenuation at cutoff is never reached</source>
         <translation>永远无法达到截止点处的衰减</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="369"/>
+        <location filename="../filters/design.py" line="405"/>
         <source>band edge not found</source>
         <translation>未找到频带边缘</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="401"/>
+        <location filename="../filters/design.py" line="437"/>
         <source>{shape} filters are limited to order {order}</source>
         <translation>{shape} 滤波器的阶数上限为 {order}</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="409"/>
+        <location filename="../filters/design.py" line="445"/>
         <source>Not realizable at order {order}: element values would turn negative or the numbers break down ({detail}). Lower the order, or relax the specification (e.g. a lower Amin).</source>
         <translation>无法在 {order} 阶实现：元件值会变为负值或数值计算失败（{detail}）。请降低阶数，或放宽技术规格（例如降低 Amin）。</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="425"/>
+        <location filename="../filters/design.py" line="461"/>
         <source>Singly terminated filters are plain ladders: shunt or series element first</source>
         <translation>单端接滤波器只能采用梯形结构：并联元件在前或串联元件在前</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="429"/>
+        <location filename="../filters/design.py" line="465"/>
         <source>order must be at least 1</source>
         <translation>阶数至少为 1</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="431"/>
+        <location filename="../filters/design.py" line="467"/>
         <source>frequency and impedance must be positive</source>
         <translation>频率和阻抗必须为正值</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="434"/>
+        <location filename="../filters/design.py" line="470"/>
         <source>bandwidth must be positive</source>
         <translation>带宽必须为正值</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="443"/>
+        <location filename="../filters/design.py" line="479"/>
         <source>Attenuation at cutoff below the ripple; using the ripple value</source>
         <translation>截止点处的衰减小于纹波值；已改用纹波值</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="459"/>
+        <location filename="../filters/design.py" line="495"/>
         <source>Coupled-resonator types are all-pole: choose another shape</source>
         <translation>耦合谐振器类型均为全极点响应：请选择其他逼近方式</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="479"/>
+        <location filename="../filters/design.py" line="515"/>
         <source>{shape} {ftype}, order {order}</source>
         <translation>{shape}{ftype}，阶数 {order}</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="482"/>
+        <location filename="../filters/design.py" line="518"/>
         <source>, {topology}</source>
         <translation>，{topology}</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="514"/>
+        <location filename="../filters/design.py" line="550"/>
         <source>No usable resonator value for this specification (try a narrower bandwidth or another topology)</source>
         <translation>该规格没有可用的谐振器取值（请尝试更窄的带宽或其他电路结构）</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="523"/>
+        <location filename="../filters/design.py" line="559"/>
         <source>Resonator value limited to the usable range ({old:.4g} -&gt; {new:.4g})</source>
         <translation>谐振器取值已限制到可用范围（{old:.4g} -&gt; {new:.4g}）</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="546"/>
+        <location filename="../filters/design.py" line="582"/>
         <source>Band edges not found for re-tuning; narrow-band approximation used</source>
         <translation>重新调谐时未找到频带边缘；已采用窄带近似结果</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="578"/>
+        <location filename="../filters/design.py" line="614"/>
         <source>Passband loss reaches {worst:.2f} dB (specified {aa:.2f} dB): the coupled-resonator formulas are stretched here; try a resonator value closer to the default or a narrower bandwidth</source>
         <translation>通带损耗达到 {worst:.2f} dB（规格为 {aa:.2f} dB）：此处已超出耦合谐振器公式的适用范围；请尝试更接近默认值的谐振器取值或更窄的带宽</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="584"/>
+        <location filename="../filters/design.py" line="620"/>
         <source>Coupled types are accurate below about 30 % bandwidth</source>
         <translation>耦合类电路在约 30 % 带宽以下才准确</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="588"/>
+        <location filename="../filters/design.py" line="624"/>
         <source>Symmetry preserving is an all-pole type: choose another shape</source>
         <translation>准对称类型为全极点响应：请选择其他逼近方式</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="597"/>
+        <location filename="../filters/design.py" line="633"/>
         <source>Bandwidth of {fraction:.0%}: the symmetric transform is meant for 10 % to 50 %</source>
         <translation>带宽为 {fraction:.0%}：准对称变换适用于 10 % 到 50 %</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="604"/>
+        <location filename="../filters/design.py" line="640"/>
         <source>The zig-zag elliptic bandpass needs an even order</source>
         <translation>锯齿形椭圆带通需要偶数阶</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="609"/>
+        <location filename="../filters/design.py" line="645"/>
         <source>No zig-zag realization found for this specification</source>
         <translation>未找到符合该规格的锯齿形实现</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="615"/>
+        <location filename="../filters/design.py" line="651"/>
         <source>Zig-zag output resistance is {resistance:.4g} Ω (impedance-transforming topology)</source>
         <translation>锯齿形的输出电阻为 {resistance:.4g} Ω（阻抗变换型电路）</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="669"/>
+        <location filename="../filters/design.py" line="705"/>
         <source>The mask is missed by {amount:.2f} dB: raise the order or relax the mask</source>
         <translation>模板未满足，差距为 {amount:.2f} dB：请提高阶数或放宽模板</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="683"/>
+        <location filename="../filters/design.py" line="719"/>
         <source>Unrealistic element values ({names}{more}): reactance far from the impedance level</source>
         <translation>元件值不合理（{names}{more}）：电抗与阻抗电平相差过大</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="691"/>
+        <location filename="../filters/design.py" line="728"/>
         <source>{title} — {series} values</source>
         <translation>{title} — {series} 标准值</translation>
     </message>
@@ -536,137 +536,137 @@
 <context>
     <name>FilterTerms</name>
     <message>
-        <location filename="../filters/design.py" line="80"/>
+        <location filename="../filters/design.py" line="81"/>
         <source>Butterworth</source>
         <translation>巴特沃斯</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="81"/>
+        <location filename="../filters/design.py" line="82"/>
         <source>Chebyshev</source>
         <translation>切比雪夫</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="82"/>
+        <location filename="../filters/design.py" line="83"/>
         <source>Bessel</source>
         <translation>贝塞尔</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="83"/>
+        <location filename="../filters/design.py" line="84"/>
         <source>Elliptic</source>
         <translation>椭圆</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="90"/>
+        <location filename="../filters/design.py" line="91"/>
         <source>Lowpass</source>
         <translation>低通</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="91"/>
+        <location filename="../filters/design.py" line="92"/>
         <source>Highpass</source>
         <translation>高通</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="92"/>
+        <location filename="../filters/design.py" line="93"/>
         <source>Bandpass</source>
         <translation>带通</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="93"/>
+        <location filename="../filters/design.py" line="94"/>
         <source>Bandstop</source>
         <translation>带阻</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="103"/>
+        <location filename="../filters/design.py" line="104"/>
         <source>{shape}, singly terminated</source>
         <translation>{shape}（单端接）</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="110"/>
+        <location filename="../filters/design.py" line="111"/>
         <source>Shunt element first</source>
         <translation>并联元件在前</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="111"/>
+        <location filename="../filters/design.py" line="112"/>
         <source>Series element first</source>
         <translation>串联元件在前</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="113"/>
+        <location filename="../filters/design.py" line="114"/>
         <source>Shunt resonators, capacitive coupling</source>
         <translation>并联谐振器，电容耦合</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="115"/>
+        <location filename="../filters/design.py" line="116"/>
         <source>Shunt resonators, inductive coupling</source>
         <translation>并联谐振器，电感耦合</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="117"/>
+        <location filename="../filters/design.py" line="118"/>
         <source>Series resonators, shunt-C coupling</source>
         <translation>串联谐振器，并联 C 耦合</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="118"/>
+        <location filename="../filters/design.py" line="119"/>
         <source>Tubular</source>
         <translation>管形</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="119"/>
+        <location filename="../filters/design.py" line="120"/>
         <source>Tumbular</source>
         <translation>翻转管形</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="121"/>
+        <location filename="../filters/design.py" line="122"/>
         <source>Coaxial resonators, capacitive coupling</source>
         <translation>同轴谐振器，电容耦合</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="123"/>
+        <location filename="../filters/design.py" line="124"/>
         <source>Zig-zag, fewest inductors (Saal–Ulbrich)</source>
         <translation>锯齿形，电感最少（Saal–Ulbrich）</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="125"/>
+        <location filename="../filters/design.py" line="126"/>
         <source>Quasi-symmetric (Carassa)</source>
         <translation>准对称（Carassa）</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="138"/>
+        <location filename="../filters/design.py" line="139"/>
         <source>lowpass</source>
         <translation>低通</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="139"/>
+        <location filename="../filters/design.py" line="140"/>
         <source>highpass</source>
         <translation>高通</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="140"/>
+        <location filename="../filters/design.py" line="141"/>
         <source>bandpass</source>
         <translation>带通</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="141"/>
+        <location filename="../filters/design.py" line="142"/>
         <source>bandstop</source>
         <translation>带阻</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="148"/>
+        <location filename="../filters/design.py" line="149"/>
         <source>Ideal</source>
         <translation>理想</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="149"/>
+        <location filename="../filters/design.py" line="150"/>
         <source>5% (E24)</source>
         <translation>5% (E24)</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="150"/>
+        <location filename="../filters/design.py" line="151"/>
         <source>2% (E48)</source>
         <translation>2% (E48)</translation>
     </message>
     <message>
-        <location filename="../filters/design.py" line="151"/>
+        <location filename="../filters/design.py" line="152"/>
         <source>1% (E96)</source>
         <translation>1% (E96)</translation>
     </message>
@@ -674,747 +674,762 @@
 <context>
     <name>FilterWindow</name>
     <message>
-        <location filename="../gui/filter_window.py" line="64"/>
+        <location filename="../gui/filter_window.py" line="65"/>
         <source>cannot read &apos;{text}&apos;</source>
         <translation>无法读取“{text}”</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1473"/>
+        <location filename="../gui/filter_window.py" line="527"/>
+        <source>Inductor E-series</source>
+        <translation>电感 E 系列</translation>
+    </message>
+    <message>
+        <location filename="../gui/filter_window.py" line="528"/>
+        <source>Inductor tolerance</source>
+        <translation>电感容差</translation>
+    </message>
+    <message>
+        <location filename="../gui/filter_window.py" line="529"/>
+        <source>Capacitor E-series</source>
+        <translation>电容 E 系列</translation>
+    </message>
+    <message>
+        <location filename="../gui/filter_window.py" line="530"/>
+        <source>Capacitor tolerance</source>
+        <translation>电容容差</translation>
+    </message>
+    <message>
+        <location filename="../gui/filter_window.py" line="1518"/>
         <source>output open (singly terminated)</source>
         <translation>输出开路（单端接）</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1476"/>
+        <location filename="../gui/filter_window.py" line="1521"/>
         <source>output shorted (singly terminated)</source>
         <translation>输出短路（单端接）</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1507"/>
+        <location filename="../gui/filter_window.py" line="1552"/>
         <source>Internal error ({type}: {value}) — details in vektorfil.log (Help → Show log folder)</source>
         <translation>内部错误（{type}：{value}）— 详情见 vektorfil.log（帮助 → 显示日志文件夹）</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="307"/>
+        <location filename="../gui/filter_window.py" line="308"/>
         <source>Ready</source>
         <translation>就绪</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="371"/>
-        <location filename="../gui/filter_window.py" line="634"/>
+        <location filename="../gui/filter_window.py" line="372"/>
+        <location filename="../gui/filter_window.py" line="649"/>
         <source>Response</source>
         <translation>响应</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="384"/>
+        <location filename="../gui/filter_window.py" line="385"/>
         <source>Approximation</source>
         <translation>逼近方式</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="391"/>
+        <location filename="../gui/filter_window.py" line="392"/>
         <source>Singly terminated (far end open or shorted)</source>
         <translation>单端接（远端开路或短路）</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="393"/>
+        <location filename="../gui/filter_window.py" line="394"/>
         <source>The building block of diplexers and multiplexers: the source resistance on one side only.</source>
         <translation>双工器和多路复用器的基本单元：仅在一侧存在源电阻。</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="396"/>
+        <location filename="../gui/filter_window.py" line="397"/>
         <source>Type C: equal terminations</source>
         <translation>C 型：等端接</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="397"/>
+        <location filename="../gui/filter_window.py" line="398"/>
         <source>Type B: unequal terminations</source>
         <translation>B 型：不等端接</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="398"/>
+        <location filename="../gui/filter_window.py" line="399"/>
         <source>Even order</source>
         <translation>偶数阶</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="403"/>
+        <location filename="../gui/filter_window.py" line="404"/>
         <source>Circuit</source>
         <translation>电路</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="412"/>
+        <location filename="../gui/filter_window.py" line="413"/>
         <source>Specification</source>
         <translation>技术规格</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="416"/>
-        <location filename="../gui/filter_window.py" line="838"/>
+        <location filename="../gui/filter_window.py" line="417"/>
+        <location filename="../gui/filter_window.py" line="853"/>
         <source>Cutoff frequency (MHz)</source>
         <translation>截止频率 (MHz)</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="418"/>
+        <location filename="../gui/filter_window.py" line="419"/>
         <source>Bandwidth (MHz)</source>
         <translation>带宽 (MHz)</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="421"/>
+        <location filename="../gui/filter_window.py" line="422"/>
         <source>auto</source>
         <translation>自动</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="422"/>
-        <location filename="../gui/filter_window.py" line="856"/>
+        <location filename="../gui/filter_window.py" line="423"/>
+        <location filename="../gui/filter_window.py" line="871"/>
         <source>Resonator L (nH)</source>
         <translation>谐振器 L (nH)</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="433"/>
+        <location filename="../gui/filter_window.py" line="434"/>
         <source>for</source>
         <translation>目标</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="435"/>
+        <location filename="../gui/filter_window.py" line="436"/>
         <source>dB at</source>
         <translation>dB，频率</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="437"/>
+        <location filename="../gui/filter_window.py" line="438"/>
         <source>MHz</source>
         <translation>MHz</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="448"/>
+        <location filename="../gui/filter_window.py" line="449"/>
         <source>default</source>
         <translation>默认</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="450"/>
+        <location filename="../gui/filter_window.py" line="451"/>
         <source>Minimum attenuation</source>
         <translation>最小衰减</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="451"/>
+        <location filename="../gui/filter_window.py" line="452"/>
         <source>Stopband frequency</source>
         <translation>阻带频率</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="452"/>
+        <location filename="../gui/filter_window.py" line="453"/>
         <source>Stepped mask</source>
         <translation>阶梯模板</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="462"/>
+        <location filename="../gui/filter_window.py" line="463"/>
         <source>Segments start-stop:attenuation in MHz and dB, separated by commas; an empty stop means &apos;and above&apos; (e.g. 125-200:40, 200-:60). The notches are placed so that every step has the same margin.</source>
         <translation>各段格式为 起始-终止:衰减，频率单位 MHz、衰减单位 dB，段间用逗号分隔；终止留空表示“及以上”（例如 125-200:40, 200-:60）。陷波位置会使每一段具有相同裕量。</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="465"/>
+        <location filename="../gui/filter_window.py" line="466"/>
         <source>Mask (MHz:dB)</source>
         <translation>模板 (MHz:dB)</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="466"/>
+        <location filename="../gui/filter_window.py" line="467"/>
         <source>Stopband Amin (dB)</source>
         <translation>阻带最小衰减 (dB)</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="467"/>
-        <location filename="../gui/filter_window.py" line="875"/>
+        <location filename="../gui/filter_window.py" line="468"/>
+        <location filename="../gui/filter_window.py" line="890"/>
         <source>Stopband Fs (MHz)</source>
         <translation>阻带频率 Fs (MHz)</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="468"/>
+        <location filename="../gui/filter_window.py" line="469"/>
         <source>Stopband set by</source>
         <translation>阻带设定方式</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="469"/>
+        <location filename="../gui/filter_window.py" line="470"/>
         <source>Passband ripple (dB)</source>
         <translation>通带纹波 (dB)</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="470"/>
+        <location filename="../gui/filter_window.py" line="471"/>
         <source>Edge attenuation (dB)</source>
         <translation>边缘衰减 (dB)</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="471"/>
+        <location filename="../gui/filter_window.py" line="472"/>
         <source>Impedance R (Ω)</source>
         <translation>阻抗 R (Ω)</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="474"/>
+        <location filename="../gui/filter_window.py" line="475"/>
         <source>Order</source>
         <translation>阶数</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="475"/>
+        <location filename="../gui/filter_window.py" line="476"/>
         <source>Order needed</source>
         <translation>所需阶数</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="491"/>
+        <location filename="../gui/filter_window.py" line="492"/>
         <source>Line length at f0</source>
         <translation>f0 处的线长</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="493"/>
+        <location filename="../gui/filter_window.py" line="494"/>
         <source>Exact band edges (re-tune coupled filter)</source>
         <translation>精确频带边缘（重新调谐耦合滤波器）</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="496"/>
+        <location filename="../gui/filter_window.py" line="497"/>
         <source>Off: plain narrow-band formulas -- the edges then move when you change the resonator value.</source>
         <translation>关闭：使用原始窄带公式——此时改变谐振器取值会使频带边缘移动。</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="500"/>
-        <location filename="../gui/filter_window.py" line="848"/>
+        <location filename="../gui/filter_window.py" line="501"/>
+        <location filename="../gui/filter_window.py" line="863"/>
         <source>End coils (extend the resonator range)</source>
         <translation>端部线圈（扩展谐振器范围）</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="502"/>
+        <location filename="../gui/filter_window.py" line="503"/>
         <source>Adds a series element at each port once the resonator value goes past the point where the end capacitor to ground vanishes; below that point nothing changes.</source>
         <translation>当谐振器取值超过端部对地电容消失的临界点后，在每个端口加入一个串联元件；低于该临界点时保持不变。</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="508"/>
+        <location filename="../gui/filter_window.py" line="509"/>
         <source>Components</source>
         <translation>元件</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="512"/>
+        <location filename="../gui/filter_window.py" line="521"/>
         <source>Re-tune others while snapping</source>
         <translation>取标准值时重新调谐其余元件</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="516"/>
-        <location filename="../gui/filter_window.py" line="517"/>
-        <location filename="../gui/filter_window.py" line="1420"/>
-        <location filename="../gui/filter_window.py" line="1421"/>
+        <location filename="../gui/filter_window.py" line="525"/>
+        <location filename="../gui/filter_window.py" line="526"/>
+        <location filename="../gui/filter_window.py" line="1465"/>
+        <location filename="../gui/filter_window.py" line="1466"/>
         <source>lossless</source>
         <translation>无耗</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="518"/>
-        <source>Values</source>
-        <translation>取值</translation>
-    </message>
-    <message>
-        <location filename="../gui/filter_window.py" line="520"/>
+        <location filename="../gui/filter_window.py" line="532"/>
         <source>Inductor Q</source>
         <translation>电感 Q</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="521"/>
+        <location filename="../gui/filter_window.py" line="533"/>
         <source>Capacitor Q</source>
         <translation>电容 Q</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="589"/>
+        <location filename="../gui/filter_window.py" line="604"/>
         <source>Group delay (ns)</source>
         <translation>群时延 (ns)</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="592"/>
+        <location filename="../gui/filter_window.py" line="607"/>
         <source>Frequency</source>
         <translation>频率</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="598"/>
+        <location filename="../gui/filter_window.py" line="613"/>
         <source>S21 ideal</source>
         <translation>S21 理想</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="601"/>
-        <location filename="../gui/filter_window.py" line="635"/>
+        <location filename="../gui/filter_window.py" line="616"/>
+        <location filename="../gui/filter_window.py" line="650"/>
         <source>Group delay</source>
         <translation>群时延</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="628"/>
+        <location filename="../gui/filter_window.py" line="643"/>
         <source>Step / impulse</source>
         <translation>阶跃 / 冲激</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="628"/>
+        <location filename="../gui/filter_window.py" line="643"/>
         <source>Time</source>
         <translation>时间</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="629"/>
+        <location filename="../gui/filter_window.py" line="644"/>
         <source>Step response</source>
         <translation>阶跃响应</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="630"/>
+        <location filename="../gui/filter_window.py" line="645"/>
         <source>Impulse response (peak = 1)</source>
         <translation>冲激响应（峰值 = 1）</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="636"/>
+        <location filename="../gui/filter_window.py" line="651"/>
         <source>Smith chart</source>
         <translation>史密斯圆图</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="637"/>
+        <location filename="../gui/filter_window.py" line="652"/>
         <source>Time domain</source>
         <translation>时域</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="638"/>
+        <location filename="../gui/filter_window.py" line="653"/>
         <source>Monte Carlo</source>
         <translation>蒙特卡洛</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="639"/>
+        <location filename="../gui/filter_window.py" line="654"/>
         <source>Element values</source>
         <translation>元件值</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="659"/>
+        <location filename="../gui/filter_window.py" line="674"/>
         <source>&amp;File</source>
         <translation>文件(&amp;F)</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="659"/>
+        <location filename="../gui/filter_window.py" line="674"/>
         <source>&amp;View</source>
         <translation>视图(&amp;V)</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="659"/>
+        <location filename="../gui/filter_window.py" line="674"/>
         <source>&amp;Tools</source>
         <translation>工具(&amp;T)</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="660"/>
+        <location filename="../gui/filter_window.py" line="675"/>
         <source>&amp;Help</source>
         <translation>帮助(&amp;H)</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="661"/>
+        <location filename="../gui/filter_window.py" line="676"/>
         <source>Open design…</source>
         <translation>打开设计…</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="661"/>
-        <location filename="../gui/filter_window.py" line="1310"/>
-        <location filename="../gui/filter_window.py" line="1319"/>
+        <location filename="../gui/filter_window.py" line="676"/>
+        <location filename="../gui/filter_window.py" line="1355"/>
+        <location filename="../gui/filter_window.py" line="1364"/>
         <source>Save design</source>
         <translation>保存设计</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="662"/>
+        <location filename="../gui/filter_window.py" line="677"/>
         <source>Save design as…</source>
         <translation>设计另存为…</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="662"/>
+        <location filename="../gui/filter_window.py" line="677"/>
         <source>Export report (PDF)…</source>
         <translation>导出报告 (PDF)…</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="663"/>
+        <location filename="../gui/filter_window.py" line="678"/>
         <source>Save picture (PNG)…</source>
         <translation>保存图片 (PNG)…</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="663"/>
+        <location filename="../gui/filter_window.py" line="678"/>
         <source>Export S2P (Touchstone)…</source>
         <translation>导出 S2P (Touchstone)…</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="664"/>
+        <location filename="../gui/filter_window.py" line="679"/>
         <source>Export SPICE netlist…</source>
         <translation>导出 SPICE 网表…</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="664"/>
+        <location filename="../gui/filter_window.py" line="679"/>
         <source>Copy element values</source>
         <translation>复制元件值</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="665"/>
+        <location filename="../gui/filter_window.py" line="680"/>
         <source>Quit</source>
         <translation>退出</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="665"/>
+        <location filename="../gui/filter_window.py" line="680"/>
         <source>Plot range…</source>
         <translation>绘图范围…</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="666"/>
+        <location filename="../gui/filter_window.py" line="681"/>
         <source>Clear markers</source>
         <translation>清除标记</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="666"/>
+        <location filename="../gui/filter_window.py" line="681"/>
         <source>Diplexer…</source>
         <translation>双工器…</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="667"/>
+        <location filename="../gui/filter_window.py" line="682"/>
         <source>Air-core coil…</source>
         <translation>空芯线圈…</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="667"/>
-        <location filename="../gui/filter_window.py" line="747"/>
+        <location filename="../gui/filter_window.py" line="682"/>
+        <location filename="../gui/filter_window.py" line="762"/>
         <source>User guide</source>
         <translation>用户指南</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="668"/>
+        <location filename="../gui/filter_window.py" line="683"/>
         <source>VektorFIL on GitHub</source>
         <translation>GitHub 上的 VektorFIL</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="668"/>
+        <location filename="../gui/filter_window.py" line="683"/>
         <source>Show log folder</source>
         <translation>显示日志文件夹</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="669"/>
+        <location filename="../gui/filter_window.py" line="684"/>
         <source>Licenses…</source>
         <translation>许可证…</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="669"/>
+        <location filename="../gui/filter_window.py" line="684"/>
         <source>About VektorFIL…</source>
         <translation>关于 VektorFIL…</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="748"/>
+        <location filename="../gui/filter_window.py" line="763"/>
         <source>The user guide was not found next to the program.</source>
         <translation>在程序所在目录中未找到用户指南。</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="753"/>
+        <location filename="../gui/filter_window.py" line="768"/>
         <source>About VektorFIL</source>
         <translation>关于 VektorFIL</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="755"/>
+        <location filename="../gui/filter_window.py" line="770"/>
         <source>&lt;h3&gt;VektorFIL {version}&lt;/h3&gt;&lt;p&gt;Interactive L-C filter and diplexer synthesis.&lt;/p&gt;&lt;p&gt;by &lt;b&gt;Pieter Ibelings&lt;/b&gt;&lt;br&gt;Copyright © 2026 Pieter Ibelings&lt;/p&gt;&lt;p&gt;Created from scratch with the help of Claude (Anthropic), written from published filter-synthesis theory. It contains no code or data from any other program.&lt;/p&gt;&lt;p&gt;This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It comes with &lt;b&gt;absolutely no warranty&lt;/b&gt;.&lt;/p&gt;&lt;p&gt;&lt;a href=&apos;{url}&apos;&gt;{url}&lt;/a&gt;&lt;/p&gt;&lt;p&gt;Built with Python, Qt for Python (PySide6, LGPLv3), numpy, scipy, mpmath and pyqtgraph — see Help → Licenses.&lt;/p&gt;</source>
         <translation>&lt;h3&gt;VektorFIL {version}&lt;/h3&gt;&lt;p&gt;交互式 L-C 滤波器和双工器综合工具。&lt;/p&gt;&lt;p&gt;作者：&lt;b&gt;Pieter Ibelings&lt;/b&gt;&lt;br&gt;版权所有 © 2026 Pieter Ibelings&lt;/p&gt;&lt;p&gt;在 Claude（Anthropic）的协助下从零编写，基于公开发表的滤波器综合理论。本程序不包含来自任何其他程序的代码或数据。&lt;/p&gt;&lt;p&gt;本程序是自由软件：你可以依据自由软件基金会发布的 GNU 通用公共许可证（第 3 版或你选择的任何更新版本）的条款重新分发和/或修改它。本程序&lt;b&gt;不提供任何担保&lt;/b&gt;。&lt;/p&gt;&lt;p&gt;&lt;a href=&apos;{url}&apos;&gt;{url}&lt;/a&gt;&lt;/p&gt;&lt;p&gt;使用 Python、Qt for Python（PySide6，LGPLv3）、numpy、scipy、mpmath 和 pyqtgraph 构建 — 见“帮助 → 许可证”。&lt;/p&gt;</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="776"/>
+        <location filename="../gui/filter_window.py" line="791"/>
         <source>Licenses</source>
         <translation>许可证</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="781"/>
+        <location filename="../gui/filter_window.py" line="796"/>
         <source>Licence files not found.</source>
         <translation>未找到许可证文件。</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="838"/>
+        <location filename="../gui/filter_window.py" line="853"/>
         <source>Center frequency (MHz)</source>
         <translation>中心频率 (MHz)</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="847"/>
+        <location filename="../gui/filter_window.py" line="862"/>
         <source>End capacitors (extend the resonator range)</source>
         <translation>端部电容（扩展谐振器范围）</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="852"/>
+        <location filename="../gui/filter_window.py" line="867"/>
         <source>Resonator C (pF)</source>
         <translation>谐振器 C (pF)</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="854"/>
+        <location filename="../gui/filter_window.py" line="869"/>
         <source>Resonator line Z0 (Ω)</source>
         <translation>谐振器线 Z0 (Ω)</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="873"/>
+        <location filename="../gui/filter_window.py" line="888"/>
         <source>Stopband Fs (MHz) (upper)</source>
         <translation>阻带频率 Fs (MHz)（上侧）</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="874"/>
+        <location filename="../gui/filter_window.py" line="889"/>
         <source>Stopband Fs (MHz) (lower)</source>
         <translation>阻带频率 Fs (MHz)（下侧）</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="884"/>
+        <location filename="../gui/filter_window.py" line="899"/>
         <source>3.0103 (default)</source>
         <translation>3.0103（默认）</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="885"/>
+        <location filename="../gui/filter_window.py" line="900"/>
         <source>= ripple (default)</source>
         <translation>= 纹波（默认）</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="933"/>
+        <location filename="../gui/filter_window.py" line="956"/>
         <source>enter an attenuation and a frequency</source>
         <translation>请输入衰减和频率</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="940"/>
+        <location filename="../gui/filter_window.py" line="963"/>
         <source>above the cutoff</source>
         <translation>截止频率以上</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="941"/>
+        <location filename="../gui/filter_window.py" line="964"/>
         <source>below the cutoff</source>
         <translation>截止频率以下</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="942"/>
+        <location filename="../gui/filter_window.py" line="965"/>
         <source>outside the band</source>
         <translation>频带以外</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="943"/>
+        <location filename="../gui/filter_window.py" line="966"/>
         <source>inside the stopband</source>
         <translation>阻带以内</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="945"/>
+        <location filename="../gui/filter_window.py" line="968"/>
         <source>choose a frequency {side}</source>
         <translation>请选择{side}的频率</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="961"/>
+        <location filename="../gui/filter_window.py" line="995"/>
         <source>enter cutoff frequency and impedance</source>
         <translation>请输入截止频率和阻抗</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="963"/>
+        <location filename="../gui/filter_window.py" line="997"/>
         <source>Input: {error}</source>
         <translation>输入：{error}</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="969"/>
+        <location filename="../gui/filter_window.py" line="1004"/>
         <source>Matching standard values…</source>
         <translation>正在匹配标准值…</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="970"/>
+        <location filename="../gui/filter_window.py" line="1005"/>
         <source>Computing…</source>
         <translation>正在计算…</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="978"/>
+        <location filename="../gui/filter_window.py" line="1013"/>
         <source>Cannot design: {error}</source>
         <translation>无法设计：{error}</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="991"/>
+        <location filename="../gui/filter_window.py" line="1026"/>
         <source>Ideal (unrounded) values:</source>
         <translation>理想（未取整）值：</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="999"/>
+        <location filename="../gui/filter_window.py" line="1034"/>
         <source>Output: &lt;b&gt;open&lt;/b&gt; (singly terminated; S21 = voltage transfer into the open end)</source>
         <translation>输出：&lt;b&gt;开路&lt;/b&gt;（单端接；S21 = 至开路端的电压传输）</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1001"/>
+        <location filename="../gui/filter_window.py" line="1036"/>
         <source>Output: &lt;b&gt;short&lt;/b&gt; (singly terminated; S21 = current into the short)</source>
         <translation>输出：&lt;b&gt;短路&lt;/b&gt;（单端接；S21 = 流入短路端的电流）</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1003"/>
+        <location filename="../gui/filter_window.py" line="1038"/>
         <source>Output R: &lt;b&gt;{resistance:.6g} Ω&lt;/b&gt;</source>
         <translation>输出电阻：&lt;b&gt;{resistance:.6g} Ω&lt;/b&gt;</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1005"/>
+        <location filename="../gui/filter_window.py" line="1040"/>
         <source>Band edges ({aa_db:.4g} dB): &lt;b&gt;{edges}&lt;/b&gt;</source>
         <translation>频带边缘（{aa_db:.4g} dB）：&lt;b&gt;{edges}&lt;/b&gt;</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1009"/>
+        <location filename="../gui/filter_window.py" line="1044"/>
         <source>&lt;span style=&apos;color:#c0392b&apos;&gt;Actual edges: &lt;b&gt;{edges}&lt;/b&gt;&lt;/span&gt;</source>
         <translation>&lt;span style=&apos;color:#c0392b&apos;&gt;实际边缘：&lt;b&gt;{edges}&lt;/b&gt;&lt;/span&gt;</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1013"/>
+        <location filename="../gui/filter_window.py" line="1048"/>
         <source>Skirts: &lt;b&gt;{a_lo:.1f} dB&lt;/b&gt; at {f_lo}, &lt;b&gt;{a_hi:.1f} dB&lt;/b&gt; at {f_hi}</source>
         <translation>裙边：{f_lo} 处 &lt;b&gt;{a_lo:.1f} dB&lt;/b&gt;，{f_hi} 处 &lt;b&gt;{a_hi:.1f} dB&lt;/b&gt;</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1017"/>
+        <location filename="../gui/filter_window.py" line="1052"/>
         <source>3 dB frequencies: &lt;b&gt;{values}&lt;/b&gt;</source>
         <translation>3 dB 频率：&lt;b&gt;{values}&lt;/b&gt;</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1019"/>
+        <location filename="../gui/filter_window.py" line="1054"/>
         <source>3 dB frequency: &lt;b&gt;{value}&lt;/b&gt;</source>
         <translation>3 dB 频率：&lt;b&gt;{value}&lt;/b&gt;</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1021"/>
+        <location filename="../gui/filter_window.py" line="1056"/>
         <source>Stopband: Amin &lt;b&gt;{amin:.3f} dB&lt;/b&gt; at &lt;b&gt;{frequency}&lt;/b&gt;</source>
         <translation>阻带：Amin 为 &lt;b&gt;{amin:.3f} dB&lt;/b&gt;，位于 &lt;b&gt;{frequency}&lt;/b&gt;</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1029"/>
+        <location filename="../gui/filter_window.py" line="1064"/>
         <source>Resonator L</source>
         <translation>谐振器 L</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1031"/>
+        <location filename="../gui/filter_window.py" line="1066"/>
         <source>Resonator C</source>
         <translation>谐振器 C</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1033"/>
+        <location filename="../gui/filter_window.py" line="1068"/>
         <source>Line Z0</source>
         <translation>线 Z0</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1035"/>
+        <location filename="../gui/filter_window.py" line="1070"/>
         <source>{what}: &lt;b&gt;{value}&lt;/b&gt; (usable {low} … {high})</source>
         <translation>{what}：&lt;b&gt;{value}&lt;/b&gt;（可用范围 {low} … {high}）</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1040"/>
+        <location filename="../gui/filter_window.py" line="1075"/>
         <source>Mask margin: &lt;b&gt;{margin:+.2f} dB&lt;/b&gt;</source>
         <translation>模板裕量：&lt;b&gt;{margin:+.2f} dB&lt;/b&gt;</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1042"/>
+        <location filename="../gui/filter_window.py" line="1077"/>
         <source>Transmission zeros: {zeros}</source>
         <translation>传输零点：{zeros}</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1046"/>
+        <location filename="../gui/filter_window.py" line="1081"/>
         <source>Standard values {series} ({method}): passband within &lt;b&gt;{pass_dev:.3f} dB&lt;/b&gt; of ideal</source>
         <translation>标准值 {series}（{method}）：通带与理想的偏差在 &lt;b&gt;{pass_dev:.3f} dB&lt;/b&gt; 以内</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1050"/>
+        <location filename="../gui/filter_window.py" line="1086"/>
         <source>, stopband short by &lt;b&gt;{stop_short:.2f} dB&lt;/b&gt;</source>
         <translation>，阻带衰减少 &lt;b&gt;{stop_short:.2f} dB&lt;/b&gt;</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1055"/>
+        <location filename="../gui/filter_window.py" line="1091"/>
         <source>{title} — designed in {seconds:.0f} ms</source>
         <translation>{title} — 设计耗时 {seconds:.0f} ms</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1120"/>
+        <location filename="../gui/filter_window.py" line="1156"/>
         <source>Delay</source>
         <translation>时延</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1127"/>
+        <location filename="../gui/filter_window.py" line="1163"/>
         <source>ideal {value:.3f} dB</source>
         <translation>理想 {value:.3f} dB</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1278"/>
+        <location filename="../gui/filter_window.py" line="1323"/>
         <source>{name} — VektorFIL</source>
         <translation>{name} — VektorFIL</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1279"/>
+        <location filename="../gui/filter_window.py" line="1324"/>
         <source>VektorFIL — L-C filter synthesis</source>
         <translation>VektorFIL — L-C 滤波器综合</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1283"/>
-        <location filename="../gui/filter_window.py" line="1292"/>
+        <location filename="../gui/filter_window.py" line="1328"/>
+        <location filename="../gui/filter_window.py" line="1337"/>
         <source>Open design</source>
         <translation>打开设计</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1283"/>
-        <location filename="../gui/filter_window.py" line="1310"/>
+        <location filename="../gui/filter_window.py" line="1328"/>
+        <location filename="../gui/filter_window.py" line="1355"/>
         <source>VektorFIL design (*.vfil)</source>
         <translation>VektorFIL 设计文件 (*.vfil)</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1293"/>
+        <location filename="../gui/filter_window.py" line="1338"/>
         <source>Cannot read {path}:
 {error}</source>
         <translation>无法读取 {path}：
 {error}</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1321"/>
-        <location filename="../gui/filter_window.py" line="1355"/>
-        <location filename="../gui/filter_window.py" line="1363"/>
-        <location filename="../gui/filter_window.py" line="1437"/>
+        <location filename="../gui/filter_window.py" line="1366"/>
+        <location filename="../gui/filter_window.py" line="1400"/>
+        <location filename="../gui/filter_window.py" line="1408"/>
+        <location filename="../gui/filter_window.py" line="1482"/>
         <source>Saved {path}</source>
         <translation>已保存 {path}</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1349"/>
+        <location filename="../gui/filter_window.py" line="1394"/>
         <source>Export report</source>
         <translation>导出报告</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1350"/>
+        <location filename="../gui/filter_window.py" line="1395"/>
         <source>PDF (*.pdf)</source>
         <translation>PDF 文件 (*.pdf)</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1359"/>
+        <location filename="../gui/filter_window.py" line="1404"/>
         <source>Save picture</source>
         <translation>保存图片</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1360"/>
+        <location filename="../gui/filter_window.py" line="1405"/>
         <source>PNG (*.png)</source>
         <translation>PNG 图片 (*.png)</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1396"/>
+        <location filename="../gui/filter_window.py" line="1441"/>
         <source>the plot range needs 0 &lt;= Start &lt; Stop (View -&gt; Plot range)</source>
         <translation>绘图范围需满足 0 &lt;= 起点 &lt; 终点（视图 -&gt; 绘图范围）</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1398"/>
-        <location filename="../gui/filter_window.py" line="1400"/>
+        <location filename="../gui/filter_window.py" line="1443"/>
+        <location filename="../gui/filter_window.py" line="1445"/>
         <source>Export S2P</source>
         <translation>导出 S2P</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1400"/>
+        <location filename="../gui/filter_window.py" line="1445"/>
         <source>Reference impedance (Ω)</source>
         <translation>参考阻抗 (Ω)</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1410"/>
+        <location filename="../gui/filter_window.py" line="1455"/>
         <source>Export S2P (Touchstone)</source>
         <translation>导出 S2P (Touchstone)</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1411"/>
+        <location filename="../gui/filter_window.py" line="1456"/>
         <source>Touchstone (*.s2p)</source>
         <translation>Touchstone 文件 (*.s2p)</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1415"/>
+        <location filename="../gui/filter_window.py" line="1460"/>
         <source>Filter terminations: {r_source:.6g} / {r_load:.6g} ohm; S-parameters referenced to {z0:g} ohm at both ports</source>
         <translation>滤波器端接：{r_source:.6g} / {r_load:.6g} Ω；S 参数在两端均以 {z0:g} Ω 为参考</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1419"/>
+        <location filename="../gui/filter_window.py" line="1464"/>
         <source>Component Q: L {q_l}, C {q_c}</source>
         <translation>元件 Q：L {q_l}，C {q_c}</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1424"/>
+        <location filename="../gui/filter_window.py" line="1469"/>
         <source>Saved {path} ({points} points, {start} to {stop})</source>
         <translation>已保存 {path}（{points} 个点，{start} 至 {stop}）</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1431"/>
+        <location filename="../gui/filter_window.py" line="1476"/>
         <source>Export SPICE netlist</source>
         <translation>导出 SPICE 网表</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="1432"/>
+        <location filename="../gui/filter_window.py" line="1477"/>
         <source>SPICE (*.cir *.sp)</source>
         <translation>SPICE 文件 (*.cir *.sp)</translation>
     </message>
@@ -1492,27 +1507,27 @@
         <translation>S11 标称</translation>
     </message>
     <message>
-        <location filename="../gui/montecarlo_tab.py" line="143"/>
+        <location filename="../gui/montecarlo_tab.py" line="148"/>
         <source>Running {runs} variations…</source>
         <translation>正在运行 {runs} 次容差变化…</translation>
     </message>
     <message>
-        <location filename="../gui/montecarlo_tab.py" line="169"/>
+        <location filename="../gui/montecarlo_tab.py" line="174"/>
         <source>{runs} runs, L ±{tol_l:g} %, C ±{tol_c:g} % ({distribution}).</source>
         <translation>共 {runs} 次，L ±{tol_l:g} %，C ±{tol_c:g} %（{distribution}）。</translation>
     </message>
     <message>
-        <location filename="../gui/montecarlo_tab.py" line="171"/>
+        <location filename="../gui/montecarlo_tab.py" line="176"/>
         <source>gaussian</source>
         <translation>高斯分布</translation>
     </message>
     <message>
-        <location filename="../gui/montecarlo_tab.py" line="171"/>
+        <location filename="../gui/montecarlo_tab.py" line="176"/>
         <source>uniform</source>
         <translation>均匀分布</translation>
     </message>
     <message>
-        <location filename="../gui/montecarlo_tab.py" line="174"/>
+        <location filename="../gui/montecarlo_tab.py" line="179"/>
         <source>In the passband: worst S21 &lt;b&gt;{s21_worst:.2f} dB&lt;/b&gt; (nominal {s21_nom:.2f}), worst S11 &lt;b&gt;{s11_worst:.1f} dB&lt;/b&gt; (nominal {s11_nom:.1f}).</source>
         <translation>通带内：最差 S21 &lt;b&gt;{s21_worst:.2f} dB&lt;/b&gt;（标称 {s21_nom:.2f}），最差 S11 &lt;b&gt;{s11_worst:.1f} dB&lt;/b&gt;（标称 {s11_nom:.1f}）。</translation>
     </message>
@@ -1615,27 +1630,27 @@
 <context>
     <name>PlotRangeDialog</name>
     <message>
-        <location filename="../gui/filter_window.py" line="236"/>
+        <location filename="../gui/filter_window.py" line="237"/>
         <source>Plot range</source>
         <translation>绘图范围</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="238"/>
+        <location filename="../gui/filter_window.py" line="239"/>
         <source>Automatic (follows the design)</source>
         <translation>自动（跟随设计）</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="245"/>
+        <location filename="../gui/filter_window.py" line="246"/>
         <source>Start (MHz)</source>
         <translation>起点 (MHz)</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="246"/>
+        <location filename="../gui/filter_window.py" line="247"/>
         <source>Stop (MHz)</source>
         <translation>终点 (MHz)</translation>
     </message>
     <message>
-        <location filename="../gui/filter_window.py" line="247"/>
+        <location filename="../gui/filter_window.py" line="248"/>
         <source>Points</source>
         <translation>点数</translation>
     </message>
@@ -1669,12 +1684,12 @@
 <context>
     <name>StandardValues</name>
     <message>
-        <location filename="../filters/stdvalues.py" line="135"/>
+        <location filename="../filters/stdvalues.py" line="161"/>
         <source>nearest value</source>
         <translation>就近取值</translation>
     </message>
     <message>
-        <location filename="../filters/stdvalues.py" line="188"/>
+        <location filename="../filters/stdvalues.py" line="216"/>
         <source>snap and re-tune</source>
         <translation>吸附并重新调谐</translation>
     </message>

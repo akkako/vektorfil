@@ -118,6 +118,11 @@ class MonteCarloTab(QWidget):
         return {"runs": self.s_runs.value(), "tol_l": self.e_tol_l.value(), "tol_c": self.e_tol_c.value(),
                 "dist": self.c_dist.currentIndex()}
 
+    def set_tolerances(self, tol_l, tol_c):
+        """Copy the nominal component tolerances into the Monte Carlo controls."""
+        self.e_tol_l.setValue(float(tol_l))
+        self.e_tol_c.setValue(float(tol_c))
+
     def apply_settings(self, d):
         """Restore settings saved by settings()."""
         self.s_runs.setValue(int(d.get("runs", 200)))

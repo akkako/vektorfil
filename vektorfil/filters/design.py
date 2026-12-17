@@ -28,6 +28,7 @@ from vektorfil.synth.coupled import (default_resonator, design_coupled, resonato
                                     resonator_range, to_tubular)
 from vektorfil.synth.ladder import synthesize
 from vektorfil.synth.network import Ladder
+from .stdvalues import LEGACY_SERIES, snap
 
 TYPES = ("Lowpass", "Highpass", "Bandpass", "Bandstop")
 SINGLE = ", singly terminated"
@@ -152,6 +153,37 @@ def series_label(series: str) -> str:
     }.get(series, series)
 
 
+def std_selection(spec: "FilterSpec") -> tuple[str, str, float, float]:
+    """The inductor/capacitor E-series and tolerances for this specification.
+
+    New files carry independent settings.  Files written before the split only have
+    ``std_series``; honor that selector by giving both types its series and usual
+    tolerance.
+    """
+    if not spec.std_series_l and not spec.std_series_c:
+        old = spec.std_series or "Ideal"
+        if old in LEGACY_SERIES:
+            name, tol = LEGACY_SERIES[old]
+            return name, name, tol, tol
+        return "Ideal", "Ideal", float(spec.std_tol_l), float(spec.std_tol_c)
+    return (spec.std_series_l or "Ideal", spec.std_series_c or "Ideal",
+            float(spec.std_tol_l), float(spec.std_tol_c))
+
+
+def legacy_std_series(series_l: str, series_c: str, tol_l: float, tol_c: float) -> str:
+    """Single-series key for older files/readers, when the split settings allow it."""
+    for key, (name, tol) in LEGACY_SERIES.items():
+        if series_l == series_c == name and abs(tol_l - tol) < 1e-9 and abs(tol_c - tol) < 1e-9:
+            return key
+    return "Ideal"
+
+
+def std_label(series_l: str, series_c: str, tol_l: float, tol_c: float) -> str:
+    """Human-readable description of the split standard-value selections."""
+    return (f"L {series_label(series_l)} ±{tol_l:g}%, "
+            f"C {series_label(series_c)} ±{tol_c:g}%")
+
+
 def resonator_unit(subtype: str):
     """'L' or 'C' for coupled types (the element shared by all resonators), else None."""
     k = COUPLED.get(_OLD_NAMES.get(subtype, subtype))
@@ -186,8 +218,12 @@ class FilterSpec:
     tem_theta_deg: float = 45.0     # Top C TEM resonator: line length at the centre frequency
     q_l: float | None = None
     q_c: float | None = None
-    std_series: str = "Ideal"      # 'Ideal', '5% (E24)', '2% (E48)', '1% (E96)'
-    std_retune: bool = True         # re-tune the remaining elements while snapping
+    std_series: str = "Ideal"      # legacy single selector; new files use the four fields below
+    std_series_l: str = ""         # inductor E-series: '', 'Ideal', 'E24', 'E48', 'E96'
+    std_series_c: str = ""         # capacitor E-series
+    std_tol_l: float = 5.0         # inductor tolerance in percent
+    std_tol_c: float = 5.0         # capacitor tolerance in percent
+    std_retune: bool = True        # re-tune the remaining elements while snapping
 
 
 @dataclass
@@ -684,15 +720,21 @@ def _design(spec: FilterSpec) -> DesignResult:
             "Design", "Unrealistic element values ({names}{more}): reactance far from the impedance level").format(
                 names=", ".join(odd[:6]), more=", ..." if len(odd) > 6 else ""))
     result = DesignResult(spec, lad, g_vals, g_labels, info, warnings, 0.0)
-    if spec.std_series and spec.std_series != "Ideal":
-        from vektorfil.filters.stdvalues import snap
-        rep = snap(lad, spec.std_series, auto_freqs(result, 600), aa_db=aa,
-                   retune=spec.std_retune, stop_db=info.get("amin_db", 80.0))
+    series_l, series_c, tol_l, tol_c = std_selection(spec)
+    if series_l != "Ideal" or series_c != "Ideal":
+        rep = snap(lad, series_l, auto_freqs(result, 600), aa_db=aa,
+                   retune=spec.std_retune, stop_db=info.get("amin_db", 80.0), series_c=series_c)
+        series = std_label(series_l, series_c, tol_l, tol_c)
         rep.ladder.title = QCoreApplication.translate(
-            "Design", "{title} — {series} values").format(title=lad.title, series=series_label(spec.std_series))
+            "Design", "{title} — {series} values").format(title=lad.title, series=series)
         result.ideal_ladder, result.ladder = lad, rep.ladder
-        info["std"] = {"series": spec.std_series, "method": rep.method,
-                       "pass_dev_db": rep.max_pass_dev_db, "stop_short_db": rep.worst_stop_loss_db}
+        info["std"] = {
+            "series": legacy_std_series(series_l, series_c, tol_l, tol_c),
+            "series_l": series_l, "series_c": series_c,
+            "tol_l": tol_l, "tol_c": tol_c, "label": series,
+            "method": rep.method,
+            "pass_dev_db": rep.max_pass_dev_db, "stop_short_db": rep.worst_stop_loss_db,
+        }
     if single:
         info["single"] = lad.single_terminated or (result.ladder.single_terminated)
     result.spec = user_spec

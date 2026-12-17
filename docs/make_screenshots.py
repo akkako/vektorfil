@@ -108,10 +108,12 @@ shot(w, "bandpass_symmetric")
 setup(w, "Lowpass", "Chebyshev, singly terminated", SHUNT_FIRST, 5, "100", ripple=0.1)
 shot(w, "singly_terminated")
 w.select(single=False)
-w.c_std.setCurrentText("5% (E24)")
+for combo in (w.c_std_l, w.c_std_c):
+    combo.setCurrentIndex(combo.findData("E24"))
 setup(w, "Lowpass", "Elliptic", SHUNT_FIRST, 7, "100", ripple=0.1)
 shot(w, "standard_values")
-w.c_std.setCurrentText("Ideal")
+for combo in (w.c_std_l, w.c_std_c):
+    combo.setCurrentIndex(combo.findData("Ideal"))
 
 # stepped stopband mask with markers, then the Smith chart, time domain and Monte Carlo tabs
 w.c_espec.setCurrentIndex(2)

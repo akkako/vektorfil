@@ -249,7 +249,8 @@ right.</figcaption></figure>
   <dt><span class="step">4</span> Specification</dt><dd>Impedance, frequencies, order (with a live estimate of the order you need), ripple,
     edge attenuation, the elliptic stopband, and the resonator settings of coupled filters. Details in
     <a href="#settings">The specification</a>.</dd>
-  <dt><span class="step">5</span> Components</dt><dd>Standard component values and the component Q used in the simulation.</dd>
+  <dt><span class="step">5</span> Components</dt><dd>Independent inductor and capacitor E-series values and
+    tolerances, and the component Q used in the simulation.</dd>
 </dl>
 <p>Below the five steps a summary describes the result: output resistance, band edges, stopband, resonator
 range, and any warnings.</p>
@@ -349,9 +350,10 @@ once the lowest order of each approximation that gets there, for the current res
     <a href="#coupled">Coupled-resonator bandpass</a>.</dd>
   <dt>Exact band edges</dt><dd>Coupled circuits only; see below.</dd>
 </dl>
-<p>Under <b><span class="step">5</span> Components</b>, <b>Values</b> chooses ideal values or 5&nbsp;% (E24), 2&nbsp;% (E48), 1&nbsp;% (E96)
-standard values (see <a href="#stdvalues">Standard component values</a>), and <b>Inductor Q</b> and <b>Capacitor Q</b>
-add losses (see <a href="#q">Component Q</a>).</p>
+<p>Under <b><span class="step">5</span> Components</b>, the inductor and capacitor controls each choose an
+<b>E-series</b> (Ideal, E12, E24, E48 or E96) and a <b>tolerance</b> separately (see
+<a href="#stdvalues">Standard component values</a>); the tolerances also seed the Monte Carlo tab. The
+<b>Inductor Q</b> and <b>Capacitor Q</b> fields add losses (see <a href="#q">Component Q</a>).</p>
 <figure><img src="img/lowpass_elliptic.png" alt="Elliptic lowpass, order 7"><figcaption>A 7th-order elliptic
 lowpass with Amin&nbsp;=&nbsp;60&nbsp;dB: three parallel resonators (traps) in the series arms create the notches;
 the summary lists the stopband edge and the zero frequencies.</figcaption></figure>
@@ -639,11 +641,15 @@ or a fixed range and number of points (also used by the S2P export).</figcaption
 
 <!-- ================================================================== -->
 <h2 id="stdvalues">Standard component values</h2>
-<figure><img src="img/standard_values.png" alt="Standard values"><figcaption>A 7th-order elliptic lowpass with 5&nbsp;% (E24) values. The ideal
-response is dashed; the summary reports how far the standard-value design deviates.</figcaption></figure>
-<p>Choose 5&nbsp;% (E24), 2&nbsp;% (E48) or 1&nbsp;% (E96) under <b><span class="step">5</span> Components → Values</b>. Rounding every element to the
-nearest standard value often spoils the response, especially the passband ripple. VektorFIL instead does what one
-would do by hand, automatically:</p>
+<figure><img src="img/standard_values.png" alt="Standard values"><figcaption>A 7th-order elliptic lowpass with E24 values and
+5&nbsp;% tolerance. The ideal response is dashed; the summary reports how far the standard-value design
+deviates.</figcaption></figure>
+<p>Under <b><span class="step">5</span> Components</b>, choose an <b>E-series</b> and a <b>tolerance</b> for inductors
+and for capacitors independently. <em>Ideal</em> leaves that element type unconstrained; E12, E24, E48 and E96 snap its
+values to the corresponding standard grids. The tolerance selectors also initialise the Monte Carlo tab, where
+the L ± and C ± fields can still be changed for a what-if run. Rounding every element to the nearest standard
+value often spoils the response, especially the passband ripple. VektorFIL instead does what one would do by
+hand, automatically:</p>
 <ol>
   <li>snap the element that is already closest to a standard value, and keep it fixed;</li>
   <li>re-tune the remaining free elements so that the response stays as close as possible to the ideal;</li>
@@ -653,9 +659,10 @@ would do by hand, automatically:</p>
 <p>If plain rounding happens to be better, it is used. The summary states the worst passband deviation from the
 ideal and, for elliptic filters, by how much the stopband falls short of Amin. Typical results at 5&nbsp;%: a
 7th-order Chebyshev lowpass within 0.07&nbsp;dB of ideal (plain rounding: 0.5&nbsp;dB).</p>
-<div class="warn"><b>Limitations.</b> Narrow-band coupled filters snap poorly at 5&nbsp;%: their small coupling
-capacitors fall between the standard steps, and matching can take several seconds. Element tolerances of the
-real parts are a separate matter.</div>
+<div class="warn"><b>Limitations.</b> Narrow-band coupled filters snap poorly at E24 (5&nbsp;%): their small coupling
+capacitors fall between the standard steps, and matching can take several seconds. The tolerance selectors give
+the nominal part tolerances used to seed the Monte Carlo tab; override L ± / C ± there to explore other
+spreads.</div>
 
 <!-- ================================================================== -->
 <h2 id="montecarlo">Monte Carlo tolerance analysis</h2>
@@ -665,7 +672,8 @@ real parts are a separate matter.</div>
 off by a random amount, and shows how far the response spreads:</p>
 <ul>
   <li><b>Runs</b>: how many random versions (200 is quick; a few thousand gives smoother bands).</li>
-  <li><b>L ±</b> and <b>C ±</b>: the tolerances in percent.</li>
+  <li><b>L ±</b> and <b>C ±</b>: the tolerances in percent, initially taken from the component tolerance selectors
+      (edit them here to test a different spread).</li>
   <li><b>Uniform</b>: every value anywhere within the tolerance, equally likely (a pessimistic view).
       <b>Gaussian</b>: a normal distribution with the tolerance as three standard deviations, closer to how
       production parts are spread.</li>
@@ -852,7 +860,8 @@ against the transfer function it came from.</p>
   <dt>Edge attenuation</dt><dd>Attenuation at the cutoff frequency (often written A<sub>a</sub>), i.e. how the
     cutoff is defined.</dd>
   <dt>Designator</dt><dd>Element name in the schematic and lists: L1, C3, TL2.</dd>
-  <dt>E24 / E48 / E96</dt><dd>Standard value series with 24, 48, 96 values per decade (5, 2, 1&nbsp;% tolerance).</dd>
+  <dt>E12 / E24 / E48 / E96</dt><dd>Standard value series with 12, 24, 48, 96 values per decade
+    (traditionally associated with 10, 5, 2, 1&nbsp;% tolerance; here the tolerance is selected independently).</dd>
   <dt>g-values</dt><dd>Element values of the normalised lowpass prototype (1&nbsp;Ω, 1&nbsp;rad/s), used internally.</dd>
   <dt>Inverter</dt><dd>A network that turns an impedance into its reciprocal (scaled); realised here by a single
     capacitor with negative neighbours absorbed into the resonators.</dd>
